@@ -234,7 +234,6 @@ export default function TeacherDashboardPage() {
                       <TableHeaderCell scope="col">Siswa</TableHeaderCell>
                       <TableHeaderCell scope="col">Klasifikasi</TableHeaderCell>
                       <TableHeaderCell scope="col">Waktu</TableHeaderCell>
-                      <TableHeaderCell scope="col">Lokasi</TableHeaderCell>
                       <TableHeaderCell scope="col">
                         <span className="sr-only">Tindakan</span>
                       </TableHeaderCell>
@@ -268,9 +267,6 @@ export default function TeacherDashboardPage() {
                           </TableCell>
                           <TableCell className="whitespace-nowrap text-secondary-text">
                             {formatDateTime(incident.incident_at)}
-                          </TableCell>
-                          <TableCell className="text-secondary-text">
-                            {incident.location ?? '—'}
                           </TableCell>
                           <TableCell className="text-right">
                             <Button

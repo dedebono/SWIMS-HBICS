@@ -111,9 +111,6 @@ const appointmentTone = (status?: string | null): StatusTone => {
   return severityTone(status);
 };
 
-const locationLabel = (location?: string | null) =>
-  location === 'online' ? 'Online' : location === 'offline' ? 'Tatap muka' : '—';
-
 const formatSchedule = (value?: string | null) =>
   value
     ? formatInTimeZone(new Date(value), TIMEZONE, "dd MMM yyyy · HH:mm", {
@@ -291,7 +288,6 @@ export default function SchoolNurseDashboard() {
                 <TableRow>
                   <TableHeaderCell scope="col">Siswa</TableHeaderCell>
                   <TableHeaderCell scope="col">Jadwal</TableHeaderCell>
-                  <TableHeaderCell scope="col">Lokasi</TableHeaderCell>
                   <TableHeaderCell scope="col">Pendamping</TableHeaderCell>
                   <TableHeaderCell scope="col">Status</TableHeaderCell>
                   <TableHeaderCell scope="col">
@@ -314,9 +310,6 @@ export default function SchoolNurseDashboard() {
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-secondary-text">
                       {formatSchedule(appointment.scheduled_at)}
-                    </TableCell>
-                    <TableCell className="text-secondary-text">
-                      {locationLabel(appointment.location)}
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1.5">

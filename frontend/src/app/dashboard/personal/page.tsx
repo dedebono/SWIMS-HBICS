@@ -119,9 +119,6 @@ const appointmentTone = (status?: string | null): StatusTone => {
   return severityTone(status);
 };
 
-const locationLabel = (location?: string | null) =>
-  location === 'online' ? 'Online' : location === 'offline' ? 'Tatap muka' : '—';
-
 const formatSchedule = (value?: string | null) =>
   value
     ? formatInTimeZone(new Date(value), TIMEZONE, "dd MMM yyyy · HH:mm", {
@@ -198,10 +195,12 @@ export default function PersonalDashboardPage() {
       return;
     }
     setCreating(true);
-    // 1. Buat janji temu berstatus menunggu
+    // 1. Buat janji temu berstatus menunggu. `created_for` = diri sendiri —
+    //    staff mem-bookings untuk dirinya (skema backend mewajibkannya).
     const createRes = await apiClient('/appointments/personal', {
       method: 'POST',
       body: {
+        created_for: user?.user_id,
         counselor_id: form.counselor_id,
         location: form.location,
         notes: form.notes,
@@ -312,6 +311,12 @@ export default function PersonalDashboardPage() {
                   <Select
                     value={form.counselor_id}
                     onValueChange={handleCounselorChange}
+                    items={Object.fromEntries(
+                      eligibleCounselors.map((c) => [
+                        c.user_id,
+                        `${c.full_name} (${genderLabel(c.gender)})`,
+                      ]),
+                    )}
                   >
                     <SelectTrigger id="konselor" className="w-full">
                       <SelectValue placeholder="Pilih konselor" />
@@ -509,7 +514,6 @@ export default function PersonalDashboardPage() {
                 <TableRow>
                   <TableHeaderCell scope="col">Layanan</TableHeaderCell>
                   <TableHeaderCell scope="col">Jadwal</TableHeaderCell>
-                  <TableHeaderCell scope="col">Lokasi</TableHeaderCell>
                   <TableHeaderCell scope="col">Catatan</TableHeaderCell>
                   <TableHeaderCell scope="col">Status</TableHeaderCell>
                 </TableRow>
@@ -527,9 +531,6 @@ export default function PersonalDashboardPage() {
                     </TableCell>
                     <TableCell className="whitespace-nowrap text-secondary-text">
                       {formatSchedule(appointment.scheduled_at)}
-                    </TableCell>
-                    <TableCell className="text-secondary-text">
-                      {locationLabel(appointment.location)}
                     </TableCell>
                     <TableCell className="max-w-[16rem] text-secondary-text">
                       <span className="line-clamp-2">

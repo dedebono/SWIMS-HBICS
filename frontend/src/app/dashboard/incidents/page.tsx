@@ -22,7 +22,6 @@ import {
   ClipboardCheck,
   Clock,
   FileText,
-  MapPin,
   Plus,
   Search,
   ShieldAlert,
@@ -411,12 +410,6 @@ export default function IncidentsPage() {
                             <Clock className="size-3.5" />
                             {formatDateTime(inc.incident_at)}
                           </span>
-                          {inc.location ? (
-                            <span className="inline-flex items-center gap-1.5">
-                              <MapPin className="size-3.5" />
-                              {inc.location}
-                            </span>
-                          ) : null}
                           {studentName ? (
                             <span className="inline-flex items-center gap-1.5 font-medium text-primary">
                               <UserRound className="size-3.5" />

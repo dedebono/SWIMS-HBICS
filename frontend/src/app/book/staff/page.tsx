@@ -28,8 +28,8 @@ import { cn } from '@/lib/utils';
 /**
  * Combined counseling intake — ONE flow instead of two disconnected ones.
  *
- * Before this, `/book/staff` wrote an appointment and
- * `/quisioner/employee-counseling` wrote a counseling intake, with nothing
+ * Before this, `/book/staff` wrote an appointment and a separate
+ * questionnaire-only page wrote a counseling intake, with nothing
  * linking them: the counselor saw intakes with no schedule, and bookings that
  * never appeared in the counseling dashboard.
  *
@@ -37,8 +37,8 @@ import { cn } from '@/lib/utils';
  * a single POST creates both records and links them, so the counselor dashboard
  * shows one row per person carrying both the schedule and the answers.
  *
- * The questionnaire is still submitted on its own via the old link when someone
- * only wants to report something without booking — see `app/quisioner/employee-counseling`.
+ * The questionnaire-only page has been removed — this combined flow is the
+ * single public entry point for employee counseling.
  */
 
 type Phase = 'loading' | 'nik' | 'questionnaire' | 'schedule' | 'done' | 'error' | 'noflex';

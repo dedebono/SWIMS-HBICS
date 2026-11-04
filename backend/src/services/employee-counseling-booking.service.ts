@@ -13,11 +13,12 @@ import type { CreateSubmissionInput } from '@swims/shared';
  *
  * Why this exists
  * ───────────────
- * `/book/staff` wrote an `appointments` row and `/quisioner/employee-counseling`
- * wrote an `employee_counseling_submissions` row, with nothing joining them. A
- * counselor could not see who had booked, and an intake had no schedule. This
- * module produces both rows, links them, and guarantees they agree — the whole
- * point being that the counselor dashboard shows ONE row per person.
+ * `/book/staff` wrote an `appointments` row and a separate questionnaire-only
+ * page wrote an `employee_counseling_submissions` row, with nothing joining
+ * them. A counselor could not see who had booked, and an intake had no
+ * schedule. This module produces both rows, links them, and guarantees they
+ * agree — the whole point being that the counselor dashboard shows ONE row
+ * per person.
  *
  * Consistency
  * ───────────

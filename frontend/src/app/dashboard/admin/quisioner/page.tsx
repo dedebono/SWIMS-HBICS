@@ -367,7 +367,6 @@ export default function QuisionerAdminPage() {
 
   const origin = typeof window !== 'undefined' ? window.location.origin : '';
   const directBookingUrl = slug ? `${origin}/book/staff?t=${slug}` : '';
-  const employeeUrl = slug ? `${origin}/quisioner/employee-counseling?t=${slug}` : '';
 
   return (
     <div className="space-y-6">
@@ -409,7 +408,7 @@ export default function QuisionerAdminPage() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         {/* ── Nilai Ambang ── */}
-        <Card>
+        <Card className="flex flex-col">
           <CardHeader className="border-b">
             <div className="flex items-start gap-3">
               <IconBox tone="green">
@@ -423,7 +422,7 @@ export default function QuisionerAdminPage() {
               </div>
             </div>
           </CardHeader>
-          <CardContent className="space-y-4">
+          <CardContent className="flex flex-1 flex-col justify-center gap-4">
             <div className="flex flex-wrap items-end gap-3">
               <div className="space-y-2">
                 <Label htmlFor="threshold">Nilai ambang</Label>
@@ -453,40 +452,33 @@ export default function QuisionerAdminPage() {
             ) : null}
           </CardContent>
         </Card>
-      </div>
 
-      {/* ── QR Code ── */}
-      <Card>
-        <CardHeader className="border-b">
-          <div className="flex items-start gap-3">
-            <IconBox tone="purple">
-              <QrCode />
-            </IconBox>
-            <div className="space-y-1">
-              <CardTitle>Kode QR Pemesanan Konseling</CardTitle>
-              <CardDescription>
-                Guru atau staf memindai kode ini untuk langsung membuat janji temu dengan konselor tanpa perlu masuk.
-              </CardDescription>
+        {/* ── QR Code ── */}
+        <Card className="flex flex-col">
+          <CardHeader className="border-b">
+            <div className="flex items-start gap-3">
+              <IconBox tone="purple">
+                <QrCode />
+              </IconBox>
+              <div className="space-y-1">
+                <CardTitle>Kode QR Pemesanan Konseling</CardTitle>
+                <CardDescription>
+                  Guru atau staf memindai kode ini untuk membuat janji temu tanpa perlu masuk.
+                </CardDescription>
+              </div>
             </div>
-          </div>
-        </CardHeader>
-        <CardContent className="grid gap-5 lg:grid-cols-2">
-          <QrPanel
-            title="Pemesanan Langsung"
-            description="Staf memasukkan NIK lalu langsung memilih konselor sesuai genders."
-            url={directBookingUrl}
-            highlighted={false}
-            onCopy={() => copyLink(directBookingUrl, 'Tautan pemesanan disalin.')}
-          />
-          <QrPanel
-            title="Kuisioner Konseling Karyawan"
-            description="Staf mengisi kuisioner, kemudian konselor atau psikolog menindaklanjuti."
-            url={employeeUrl}
-            highlighted
-            onCopy={() => copyLink(employeeUrl, 'Tautan kuisioner disalin.')}
-          />
-        </CardContent>
-      </Card>
+          </CardHeader>
+          <CardContent className="flex flex-1 flex-col justify-center gap-5">
+            <QrPanel
+              title="Pemesanan Langsung"
+              description="Staf memasukkan NIK, mengisi kuisioner, lalu langsung memilih konselor sesuai gender — intake dan jadwal tercatat sekaligus."
+              url={directBookingUrl}
+              highlighted
+              onCopy={() => copyLink(directBookingUrl, 'Tautan pemesanan disalin.')}
+            />
+          </CardContent>
+        </Card>
+      </div>
 
       {/* ── DAFTAR PERTANYAAN (question lists) ─────────────────────────────── */}
       <Card>

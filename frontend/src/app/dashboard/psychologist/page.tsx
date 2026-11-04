@@ -29,7 +29,6 @@ import {
   CalendarClock,
   CalendarDays,
   Clock,
-  MapPin,
   NotebookPen,
   Plus,
   RefreshCw,
@@ -480,12 +479,6 @@ export default function PsychologistDashboard() {
                             ? formatInTimeZone(new Date(a.scheduled_at), 'Asia/Jakarta', 'dd MMM yyyy HH:mm', { locale: idLocale })
                             : 'Belum dijadwalkan'}
                         </p>
-                        {a.location && (
-                          <p className="mt-0.5 flex items-center gap-1 text-xs text-muted-foreground">
-                            <MapPin className="size-3" />
-                            <span className="capitalize">{a.location}</span>
-                          </p>
-                        )}
                       </div>
                     </div>
                     <div className="flex items-center gap-2.5">
@@ -570,12 +563,6 @@ export default function PsychologistDashboard() {
                       : viewingAppointment.scheduled_at
                         ? formatInTimeZone(new Date(viewingAppointment.scheduled_at), 'Asia/Jakarta', 'dd MMM yyyy HH:mm', { locale: idLocale })
                         : 'Belum dijadwalkan'}
-                  </p>
-                </div>
-                <div>
-                  <p className="text-xs text-muted-foreground">Lokasi</p>
-                  <p className="text-sm font-semibold capitalize text-heading">
-                    {viewingAppointment.location ?? '-'}
                   </p>
                 </div>
               </div>

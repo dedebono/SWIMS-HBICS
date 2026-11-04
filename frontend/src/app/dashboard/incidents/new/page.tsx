@@ -65,6 +65,8 @@ interface FormData {
   evidence_none: boolean;
   assess_recurring: boolean;
   assess_similar: boolean;
+  assess_impact: boolean;
+  assess_safety: boolean;
   assess_escalation: boolean;
   assess_parent_comm: boolean;
 }
@@ -124,18 +126,6 @@ const DB_SEVERITY_BY_CLASSIFICATION: Record<string, string> = {
   Severe: 'CRITICAL',
 };
 
-/**
- * Base UI's <SelectValue> renders the raw item `value` in the trigger, NOT the
- * <SelectItem> children. Without `items`, picking "Minor" would show "LOW".
- * This label lookup makes the trigger display the Classification wording.
- */
-const CLASSIFICATION_ITEMS = {
-  LOW: 'Minor',
-  MEDIUM: 'Moderate',
-  HIGH: 'Major',
-  CRITICAL: 'Severe',
-} as const;
-
 /** Structured template mirroring the on-screen guide, so the placeholder shows
  *  reporters exactly which five parts a complete report contains. */
 const DESCRIPTION_PLACEHOLDER = [
@@ -187,6 +177,8 @@ export default function NewIncidentPage() {
     evidence_none: false,
     assess_recurring: false,
     assess_similar: false,
+    assess_impact: false,
+    assess_safety: false,
     assess_escalation: false,
     assess_parent_comm: false,
   });
@@ -430,6 +422,8 @@ export default function NewIncidentPage() {
           initial_assessment: {
             is_recurring: formData.assess_recurring,
             similar_cases: formData.assess_similar,
+            physical_emotional_impact: formData.assess_impact,
+            safety_risk: formData.assess_safety,
             needs_escalation: formData.assess_escalation,
             needs_parent_comm: formData.assess_parent_comm,
           }
@@ -843,41 +837,7 @@ export default function NewIncidentPage() {
                       </div>
                     </div>
 
-                    {/* Klasifikasi */}
-                    <div className="space-y-2">
-                      <Label htmlFor="severity">Klasifikasi *</Label>
-                      <Select
-                        value={formData.severity}
-                        onValueChange={(v) => updateField('severity', v ?? '')}
-                        items={CLASSIFICATION_ITEMS}
-                      >
-                        <SelectTrigger id="severity" className="w-full">
-                          <SelectValue placeholder="Pilih klasifikasi" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="LOW">
-                            <span className="flex items-center gap-2">
-                              <span className="size-2 rounded-full bg-severity-low" /> Minor
-                            </span>
-                          </SelectItem>
-                          <SelectItem value="MEDIUM">
-                            <span className="flex items-center gap-2">
-                              <span className="size-2 rounded-full bg-severity-medium" /> Moderate
-                            </span>
-                          </SelectItem>
-                          <SelectItem value="HIGH">
-                            <span className="flex items-center gap-2">
-                              <span className="size-2 rounded-full bg-severity-high" /> Major
-                            </span>
-                          </SelectItem>
-                          <SelectItem value="CRITICAL">
-                            <span className="flex items-center gap-2">
-                              <span className="size-2 rounded-full bg-severity-critical" /> Severe
-                            </span>
-                          </SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
+                    {/* Klasifikasi dihapus — severity terisi otomatis dari kelompok handbook */}
 
                     <div className="grid gap-5 sm:grid-cols-2">
                       {/* Siswa yang terlibat */}
@@ -943,9 +903,9 @@ export default function NewIncidentPage() {
                       </div>
                     </div>
 
-                    {/* Deskripsi */}
+                    {/* Kronologi Kejadian */}
                     <div className="space-y-2">
-                      <Label htmlFor="description">Deskripsi *</Label>
+                      <Label htmlFor="description">Kronologi Kejadian *</Label>
                       <Textarea
                         id="description"
                         placeholder={DESCRIPTION_PLACEHOLDER}
@@ -956,7 +916,7 @@ export default function NewIncidentPage() {
                       />
                       <p className="flex items-start gap-1.5 text-xs text-muted-foreground">
                         <Info className="mt-0.5 size-3.5 shrink-0 text-primary" />
-                        Gunakan bahasa objektif dan netral. Hindari istilah yang melabeli siswa.
+                        Diisi sesuai urutan kejadian.
                       </p>
                       {/* Panduan terstruktur agar laporan lengkap dan konsisten */}
                       <div className="rounded-[10px] border border-border bg-muted/50 p-4">
@@ -1050,43 +1010,6 @@ export default function NewIncidentPage() {
                 <Card>
                   <CardHeader>
                     <CardTitle className="flex items-center gap-2.5">
-                      <IconBox tone="purple" size="sm">
-                        <AlertTriangle />
-                      </IconBox>
-                      Penilaian Awal
-                    </CardTitle>
-                    <CardDescription>
-                      Tandai hal yang relevan untuk tindak lanjut.
-                    </CardDescription>
-                  </CardHeader>
-                  <CardContent className="space-y-2.5">
-                    {[
-                      { key: 'assess_recurring', label: ASSESSMENT_LABELS.is_recurring },
-                      { key: 'assess_similar', label: ASSESSMENT_LABELS.similar_cases },
-                      { key: 'assess_escalation', label: ASSESSMENT_LABELS.needs_escalation },
-                      { key: 'assess_parent_comm', label: ASSESSMENT_LABELS.needs_parent_comm },
-                    ].map((item) => (
-                      <label
-                        key={item.key}
-                        htmlFor={item.key}
-                        className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/50 px-3 py-2 transition-colors hover:bg-primary-softer"
-                      >
-                        <input
-                          type="checkbox"
-                          id={item.key}
-                          className="size-4 accent-[var(--color-primary)]"
-                          checked={formData[item.key as keyof FormData] as boolean}
-                          onChange={(e) => updateField(item.key as keyof FormData, e.target.checked as any)}
-                        />
-                        <span className="text-sm text-secondary-text">{item.label}</span>
-                      </label>
-                    ))}
-                  </CardContent>
-                </Card>
-
-                <Card>
-                  <CardHeader>
-                    <CardTitle className="flex items-center gap-2.5">
                       <IconBox tone="blue" size="sm">
                         <UploadCloud />
                       </IconBox>
@@ -1155,6 +1078,46 @@ export default function NewIncidentPage() {
                     )}
                   </CardContent>
                 </Card>
+
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="flex items-center gap-2.5">
+                      <IconBox tone="purple" size="sm">
+                        <AlertTriangle />
+                      </IconBox>
+                      Penilaian Awal
+                    </CardTitle>
+                    <CardDescription>
+                      Tandai hal yang relevan untuk tindak lanjut.
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-2.5">
+                    {[
+                      { key: 'assess_recurring', label: ASSESSMENT_LABELS.is_recurring },
+                      { key: 'assess_similar', label: ASSESSMENT_LABELS.similar_cases },
+                      { key: 'assess_impact', label: ASSESSMENT_LABELS.physical_emotional_impact },
+                      { key: 'assess_safety', label: ASSESSMENT_LABELS.safety_risk },
+                      { key: 'assess_escalation', label: ASSESSMENT_LABELS.needs_escalation },
+                      { key: 'assess_parent_comm', label: ASSESSMENT_LABELS.needs_parent_comm },
+                    ].map((item) => (
+                      <label
+                        key={item.key}
+                        htmlFor={item.key}
+                        className="flex cursor-pointer items-center gap-2.5 rounded-lg border border-border bg-muted/50 px-3 py-2 transition-colors hover:bg-primary-softer"
+                      >
+                        <input
+                          type="checkbox"
+                          id={item.key}
+                          className="size-4 accent-[var(--color-primary)]"
+                          checked={formData[item.key as keyof FormData] as boolean}
+                          onChange={(e) => updateField(item.key as keyof FormData, e.target.checked as any)}
+                        />
+                        <span className="text-sm text-secondary-text">{item.label}</span>
+                      </label>
+                    ))}
+                  </CardContent>
+                </Card>
+
               </div>
             </div>
 
@@ -1171,7 +1134,7 @@ export default function NewIncidentPage() {
               <CardFooter className="flex-col gap-3 sm:flex-row sm:justify-end">
                 <p className="flex flex-1 items-center gap-2 text-xs text-muted-foreground">
                   <CalendarClock className="size-3.5 shrink-0 text-primary" />
-                  Pastikan kategori, klasifikasi, dan deskripsi sudah terisi sebelum dikirim.
+                  Pastikan kategori dan kronologi kejadian sudah terisi sebelum dikirim.
                 </p>
                 <Button type="button" variant="outline" onClick={() => router.back()}>
                   Batal

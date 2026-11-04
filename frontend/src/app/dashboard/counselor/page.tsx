@@ -612,10 +612,6 @@ export default function CounselorDashboardPage() {
                   />
                 </div>
                 <div>
-                  <p className="text-xs text-muted-foreground">Lokasi</p>
-                  <p className="text-sm font-medium text-heading">{bookedAppointment.location ?? '-'}</p>
-                </div>
-                <div>
                   <p className="text-xs text-muted-foreground">Terakhir diubah</p>
                   <p className="text-sm font-medium text-heading">
                     {bookedAppointment.updated_at

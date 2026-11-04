@@ -102,10 +102,9 @@ router.get(
   '/counselors',
   checkPermission('appointments', 'read'),
   asyncHandler(async (req, res) => {
-    const { rows } = await (require('../db/pool').queryWithTenant as any)(
-      req.tenantId,
-      `SELECT user_id, full_name, gender FROM users WHERE role = 'COUNSELOR' AND is_active = true ORDER BY full_name ASC`,
-    );
+    // Tenant filter lives in the service — covered by the real-DB
+    // integration test (RLS on `users` is bypassed for the table owner).
+    const rows = await appointmentService.listActiveCounselors(req.tenantId);
     sendSuccess(res, rows);
   }),
 );

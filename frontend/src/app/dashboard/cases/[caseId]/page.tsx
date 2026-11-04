@@ -34,7 +34,6 @@ import {
   GraduationCap,
   History,
   ListChecks,
-  MapPin,
   Paperclip,
   Pencil,
   Ruler,
@@ -887,12 +886,6 @@ function CaseDetailPage({ params }: { params: Promise<{ caseId: string }> }) {
                     ) : null}
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
-                      {inc.location ? (
-                        <span className="flex items-center gap-1">
-                          <MapPin className="size-3.5" />
-                          {inc.location}
-                        </span>
-                      ) : null}
                       {inc.student_grade ? (
                         <span className="flex items-center gap-1 font-medium text-primary">
                           <GraduationCap className="size-3.5" />

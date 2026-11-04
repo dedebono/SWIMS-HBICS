@@ -12,6 +12,7 @@ vi.mock('../../services/appointments.service.js', () => ({
   confirmAppointment: vi.fn(),
   updateAppointmentNotes: vi.fn(),
   mediateAppointment: vi.fn(),
+  listActiveCounselors: vi.fn(),
 }));
 
 vi.mock('../../services/psychologist-referral.service.js', () => ({
@@ -734,7 +735,7 @@ describe('Appointments Routes', () => {
         { user_id: 'c-1', full_name: 'Sarah Chen', gender: 'F' },
         { user_id: 'c-2', full_name: 'Budi Santoso', gender: 'M' },
       ];
-      (queryWithTenant as any).mockResolvedValue({ rows: counselors });
+      (appointmentService.listActiveCounselors as any).mockResolvedValue(counselors);
 
       const res = await request(app)
         .get('/api/appointments/counselors')
@@ -744,6 +745,8 @@ describe('Appointments Routes', () => {
       expect(res.body.success).toBe(true);
       expect(res.body.data).toEqual(counselors);
       expect(appointmentService.getAppointment).not.toHaveBeenCalled();
+      // Tenant must be forwarded — the service owns the tenant filter.
+      expect(appointmentService.listActiveCounselors).toHaveBeenCalledWith(TENANT);
     });
 
     it('should require authentication', async () => {

@@ -307,7 +307,6 @@ export function CounselingTab({ caseId, studentId, user }: CounselingTabProps) {
               <TableRow>
                 <TableHeaderCell scope="col">Jenis</TableHeaderCell>
                 <TableHeaderCell scope="col">Jadwal</TableHeaderCell>
-                <TableHeaderCell scope="col">Lokasi</TableHeaderCell>
                 <TableHeaderCell scope="col">Status</TableHeaderCell>
                 <TableHeaderCell scope="col">Catatan</TableHeaderCell>
                 <TableHeaderCell scope="col" className="text-right">Aksi</TableHeaderCell>
@@ -324,7 +323,6 @@ export function CounselingTab({ caseId, studentId, user }: CounselingTabProps) {
                     <TableCell className="whitespace-nowrap text-muted-foreground">
                       {a.scheduled_at ? formatSchedule(a.scheduled_at) : 'Belum dijadwalkan'}
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{a.location || '—'}</TableCell>
                     <TableCell>
                       <StatusBadge tone={status.tone} label={status.label} />
                     </TableCell>

@@ -42,10 +42,12 @@ export type RiskLevel = typeof RISK_LEVELS[number];
  * shows up in a "is the old label gone?" grep as a false positive.
  */
 export const ASSESSMENT_LABELS = {
-  is_recurring: 'Kejadian berulang',
-  similar_cases: 'Siswa pernah punya kasus serupa',
-  needs_escalation: 'Perlu eskalasi',
-  needs_parent_comm: 'Harus komunikasi dengan orang tua',
+  is_recurring: 'Kejadian terjadi berulang kali',
+  similar_cases: 'Siswa memiliki riwayat kasus/pelanggaran serupa',
+  physical_emotional_impact: 'Terdapat dampak fisik atau emosional pada siswa',
+  safety_risk: 'Terdapat risiko terhadap keselamatan siswa/orang lain',
+  needs_escalation: 'Perlu eskalasi ke pihak terkait',
+  needs_parent_comm: 'Perlu komunikasi dengan orang tua',
 } as const;
 
 export type AssessmentKey = keyof typeof ASSESSMENT_LABELS;
@@ -54,6 +56,8 @@ export type AssessmentKey = keyof typeof ASSESSMENT_LABELS;
 export const ASSESSMENT_KEYS: AssessmentKey[] = [
   'is_recurring',
   'similar_cases',
+  'physical_emotional_impact',
+  'safety_risk',
   'needs_escalation',
   'needs_parent_comm',
 ];

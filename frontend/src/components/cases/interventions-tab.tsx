@@ -37,17 +37,17 @@ import {
   ClipboardList,
   ClipboardCheck,
   Clock,
+  FileText,
   Gavel,
-  GraduationCap,
   Handshake,
   HeartHandshake,
-  HeartPulse,
   Lightbulb,
   MessageSquare,
   NotebookPen,
   Pencil,
   Phone,
   Plus,
+  ShieldAlert,
   Stethoscope,
   Star,
   Users,
@@ -81,18 +81,29 @@ interface InterventionRow {
 /* ─── Konstanta Bahasa Indonesia ─────────────────────────────────────────── */
 
 const INTERVENTION_TYPES = [
-  { value: 'COUNSELING_SESSION', label: 'Sesi Konseling', icon: HeartHandshake },
-  { value: 'THERAPY_REFERRAL', label: 'Rujukan Terapi', icon: Stethoscope },
-  { value: 'ADVISORY_MEETING', label: 'Memberi Saran / Nasihat', icon: MessageSquare },
-  { value: 'PARENT_MEETING', label: 'Pertemuan Orang Tua / Wali', icon: Users },
-  { value: 'PARENT_CALL', label: 'Telepon Orang Tua / Wali', icon: Phone },
+  { value: 'BEHAVIOR_STOPPING', label: 'Penghentian Perilaku / Pengamanan Situasi', icon: ShieldAlert },
+  { value: 'RULE_REMINDER', label: 'Teguran / Pengingat Aturan', icon: MessageSquare },
+  { value: 'STUDENT_CLARIFICATION', label: 'Klarifikasi dengan Siswa', icon: ClipboardList },
+  { value: 'STUDENT_REFLECTION', label: 'Refleksi Siswa', icon: NotebookPen },
+  { value: 'RESTORATIVE_MEDIATION', label: 'Pemulihan Relasi / Mediasi Antar Siswa', icon: Handshake },
+  { value: 'PARENT_MEETING', label: 'Pertemuan dengan Orang Tua / Wali', icon: Users },
+  { value: 'COUNSELING_SESSION', label: 'Konseling Siswa', icon: HeartHandshake },
   { value: 'DISCIPLINARY_ACTION', label: 'Tindakan Disiplin', icon: Gavel },
-  { value: 'PEER_MEDIATION', label: 'Mediasi Antar Teman', icon: Handshake },
-  { value: 'ACADEMIC_SUPPORT', label: 'Rencana Dukungan Akademik', icon: GraduationCap },
-  { value: 'WELLNESS_CHECK', label: 'Pemeriksaan Kesejahteraan', icon: HeartPulse },
-  { value: 'EXTERNAL_REFERRAL', label: 'Rujukan Instansi Luar', icon: ClipboardCheck },
-  { value: 'OTHER', label: 'Lainnya', icon: NotebookPen },
+  { value: 'PSYCHOLOGIST_REFERRAL', label: 'Rujukan ke Psikolog / Profesional', icon: Stethoscope },
+  { value: 'EXTERNAL_REFERRAL', label: 'Rujukan ke Instansi / Layanan Eksternal', icon: ClipboardCheck },
+  { value: 'OTHER', label: 'Lainnya', icon: FileText },
 ] as const;
+
+/** Labels for types recorded before the 2026-11 list revision — keeps old
+ *  intervention cards readable instead of leaking raw enum values. */
+const LEGACY_TYPE_LABELS: Record<string, string> = {
+  THERAPY_REFERRAL: 'Rujukan ke Psikolog / Profesional',
+  ADVISORY_MEETING: 'Teguran / Pengingat Aturan',
+  PARENT_CALL: 'Pertemuan dengan Orang Tua / Wali',
+  PEER_MEDIATION: 'Pemulihan Relasi / Mediasi Antar Siswa',
+  ACADEMIC_SUPPORT: 'Lainnya',
+  WELLNESS_CHECK: 'Lainnya',
+};
 
 const CONTACT_METHODS = [
   'Tatap Muka',
@@ -113,7 +124,9 @@ const typeIcon = (type: string) =>
   INTERVENTION_TYPES.find((t) => t.value === type)?.icon ?? ClipboardList;
 
 const typeLabel = (type: string) =>
-  INTERVENTION_TYPES.find((t) => t.value === type)?.label ?? type;
+  INTERVENTION_TYPES.find((t) => t.value === type)?.label ??
+  LEGACY_TYPE_LABELS[type] ??
+  type;
 
 function formatDate(iso: string | null | undefined): string {
   if (!iso) return '—';
@@ -487,15 +500,6 @@ export function InterventionsTab({ caseId }: { caseId: string }) {
           iconTone="purple"
         />
         <StatCard
-          label="Sudah Selesai"
-          value={completedCount}
-          hint="Intervensi yang sudah dituntaskan."
-          icon={<CheckCircle2 className="size-5" />}
-          iconTone="green"
-          progress={completionRatio}
-          progressLabel="Proporsi intervensi selesai"
-        />
-        <StatCard
           label="Belum Selesai"
           value={pendingCount}
           hint="Intervensi yang belum dituntaskan."
@@ -508,6 +512,15 @@ export function InterventionsTab({ caseId }: { caseId: string }) {
           hint="Intervensi dengan tindak lanjut terjadwal."
           icon={<CalendarCheck className="size-5" />}
           iconTone="red"
+        />
+        <StatCard
+          label="Sudah Selesai"
+          value={completedCount}
+          hint="Intervensi yang sudah dituntaskan."
+          icon={<CheckCircle2 className="size-5" />}
+          iconTone="green"
+          progress={completionRatio}
+          progressLabel="Proporsi intervensi selesai"
         />
       </div>
 

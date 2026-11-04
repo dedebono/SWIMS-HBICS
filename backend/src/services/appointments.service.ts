@@ -3,6 +3,30 @@ import type { AppointmentRow, AvailabilitySlotRow } from '@swims/shared';
 import { auditLog } from '../utils/audit-log.js';
 import { sendWhatsAppMessage } from './notifications.service.js';
 
+/**
+ * Active counselors of ONE tenant, for the personal-booking dropdown.
+ * Lives in the service (not inline in the route) so the tenant filter is
+ * covered by the real-database integration test — RLS on `users` is bypassed
+ * when the pool connects as the table owner, so this WHERE clause is the only
+ * thing preventing a cross-tenant leak.
+ */
+export async function listActiveCounselors(
+  tenantId: string,
+): Promise<{ user_id: string; full_name: string; gender: string }[]> {
+  const { rows } = await queryWithTenant<{
+    user_id: string;
+    full_name: string;
+    gender: string;
+  }>(
+    tenantId,
+    `SELECT user_id, full_name, gender FROM users
+     WHERE tenant_id = $1 AND role = 'COUNSELOR' AND is_active = true
+     ORDER BY full_name ASC`,
+    [tenantId],
+  );
+  return rows;
+}
+
 export async function listAppointments(tenantId: string, filters?: {
   created_for?: string;
   student_id?: string;
