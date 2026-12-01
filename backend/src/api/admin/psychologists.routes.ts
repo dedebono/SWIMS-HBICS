@@ -82,13 +82,36 @@ router.post('/', requireRole('IT_ADMIN', 'ADMIN'), asyncHandler(async (req, res)
     const passwordHash = await bcrypt.hash(password || Math.random().toString(36).slice(2), 12);
 
     await client.query('BEGIN');
-    const { rows: userRows } = await client.query<{ user_id: string }>(
-      `INSERT INTO users (tenant_id, full_name, email, password_hash, role, is_active)
-       VALUES ($1, $2, $3, $4, 'PSYCHOLOGIST', true)
-       RETURNING user_id`,
-      [tenantId, full_name, email, passwordHash],
+
+    // The unique index on (tenant_id, email) has no deleted_at filter, so a
+    // soft-deleted account keeps blocking the INSERT. Restore it instead —
+    // otherwise re-adding a psychologist with their old email 500s.
+    const { rows: deletedMatches } = await client.query<{ user_id: string }>(
+      `SELECT user_id FROM users
+        WHERE tenant_id = $1 AND lower(email) = lower($2) AND deleted_at IS NOT NULL
+        LIMIT 1`,
+      [tenantId, email],
     );
-    const userId = userRows[0]?.user_id;
+
+    let userId: string;
+    if (deletedMatches[0]) {
+      userId = deletedMatches[0].user_id;
+      await client.query(
+        `UPDATE users
+            SET full_name = $3, password_hash = $4, role = 'PSYCHOLOGIST',
+                is_active = true, deleted_at = NULL
+          WHERE user_id = $2 AND tenant_id = $1`,
+        [tenantId, userId, full_name, passwordHash],
+      );
+    } else {
+      const { rows: userRows } = await client.query<{ user_id: string }>(
+        `INSERT INTO users (tenant_id, full_name, email, password_hash, role, is_active)
+         VALUES ($1, $2, $3, $4, 'PSYCHOLOGIST', true)
+         RETURNING user_id`,
+        [tenantId, full_name, email, passwordHash],
+      );
+      userId = userRows[0]?.user_id;
+    }
     if (!userId) throw new Error('Gagal membuat akun psikolog');
 
     const { rows: profileRows } = await client.query<SchoolPsychologistRow>(
@@ -187,23 +210,71 @@ router.put('/', requireRole('IT_ADMIN', 'ADMIN'), asyncHandler(async (req, res) 
 /**
  * DELETE /api/admin/psychologists?id=
  *
- * Soft-deletes the profile only. The login account is preserved so historical
- * appointments / referrals keep resolving to a real user.
+ * The admin list is driven off `users` (role = PSYCHOLOGIST) LEFT JOINed to the
+ * profile, so soft-deleting only `school_psychologists` used to leave the login
+ * account alive and the psychologist kept showing up in the UI. Soft-delete
+ * BOTH. Both are soft deletes (deleted_at), so historical appointments and
+ * referrals still resolve to the user row — only the list drops them.
  */
 router.delete('/', requireRole('IT_ADMIN', 'ADMIN'), asyncHandler(async (req, res) => {
   const tenantId = (req as any).tenantId;
   const id = req.query.id as string;
   if (!id) return sendError(res, 'id wajib', 400);
 
-  await queryWithTenant(
-    tenantId,
-    `UPDATE school_psychologists
-        SET deleted_at = now(), is_active = false
-      WHERE tenant_id = $1 AND deleted_at IS NULL
-        AND (psychologist_id::text = $2 OR (user_id IS NOT NULL AND user_id::text = $2))`,
-    [tenantId, id],
-  );
-  sendSuccess(res, { message: 'Psikolog berhasil dihapus dari daftar rekomendasi' });
+  const client = await pool.connect();
+  try {
+    await client.query(`SELECT set_config('app.tenant_id', $1, true)`, [tenantId]);
+    await client.query('BEGIN');
+
+    // `id` may be either the profile id or the linked user_id — same as PUT.
+    const { rows: target } = await client.query<{ user_id: string }>(
+      `SELECT u.user_id
+         FROM users u
+         LEFT JOIN school_psychologists sp
+                ON sp.user_id = u.user_id
+               AND sp.tenant_id = u.tenant_id
+               AND sp.deleted_at IS NULL
+        WHERE u.tenant_id = $1
+          AND u.role = 'PSYCHOLOGIST'
+          AND u.deleted_at IS NULL
+          AND (u.user_id::text = $2
+               OR (sp.psychologist_id IS NOT NULL AND sp.psychologist_id::text = $2))
+        LIMIT 1`,
+      [tenantId, id],
+    );
+
+    if (!target[0]) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      return sendError(res, 'Psikolog tidak ditemukan', 404);
+    }
+    const userId = target[0].user_id;
+
+    await client.query(
+      `UPDATE school_psychologists
+          SET deleted_at = now(), is_active = false, updated_at = now()
+        WHERE tenant_id = $1 AND user_id = $2 AND deleted_at IS NULL`,
+      [tenantId, userId],
+    );
+    // This is the update that actually removes the psychologist from the list.
+    const { rowCount: userCount } = await client.query(
+      `UPDATE users
+          SET deleted_at = now(), is_active = false
+        WHERE user_id = $1 AND tenant_id = $2 AND role = 'PSYCHOLOGIST' AND deleted_at IS NULL`,
+      [userId, tenantId],
+    );
+    if (!userCount) {
+      await client.query('ROLLBACK').catch(() => undefined);
+      return sendError(res, 'Psikolog tidak ditemukan', 404);
+    }
+
+    await client.query('COMMIT');
+    sendSuccess(res, { message: 'Psikolog berhasil dihapus' });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => undefined);
+    throw err;
+  } finally {
+    client.release();
+  }
 }));
 
 export default router;
