@@ -48,7 +48,7 @@ const id: Translations = {
   'nav.user_management': 'Manajemen Pengguna',
   'nav.settings': 'Pengaturan',
   'nav.cases': 'Kasus',
-  'nav.new_incident': 'Insiden Baru',
+  'nav.new_incident': 'Lapor Insiden',
   'nav.audit_logs': 'Log Audit',
   'sidebar.subtitle': 'Manajemen Kesejahteraan',
 };

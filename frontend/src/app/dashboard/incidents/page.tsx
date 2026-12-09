@@ -38,10 +38,12 @@ interface IncidentRow {
   severity: string;
   description: string;
   location: string | null;
+  jenjang?: string | null;
   student_grade?: string | null;
   incident_at: string;
   immediate_actions: string | null;
   reported_by: string;
+  reported_by_name?: string | null;
   involved_teacher?: string | null;
   involved_teacher_name?: string | null;
   metadata: {
@@ -49,6 +51,7 @@ interface IncidentRow {
     evidence?: Record<string, boolean>;
     initial_assessment?: Record<string, boolean>;
     manual_involved_teacher?: string;
+    manual_reported_by?: string;
   };
 }
 
@@ -224,7 +227,7 @@ export default function IncidentsPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title={isReporterOnly ? 'Laporan Insiden Saya' : 'Daftar Insiden'}
+        title={isReporterOnly ? 'Lapor Insiden Saya' : 'Daftar Insiden'}
         description={
           isReporterOnly
             ? 'Insiden yang pernah Anda laporkan beserta status tindak lanjutannya.'
@@ -414,7 +417,14 @@ export default function IncidentsPage() {
                             <span className="inline-flex items-center gap-1.5 font-medium text-primary">
                               <UserRound className="size-3.5" />
                               {studentName}
+                              {inc.jenjang ? ` · ${inc.jenjang}` : ''}
                               {inc.student_grade ? ` · Kelas ${inc.student_grade}` : ''}
+                            </span>
+                          ) : null}
+                          {inc.metadata?.manual_reported_by ?? inc.reported_by_name ? (
+                            <span className="inline-flex items-center gap-1.5">
+                              <UserRound className="size-3.5" />
+                              Guru pelapor: {inc.metadata?.manual_reported_by ?? inc.reported_by_name}
                             </span>
                           ) : null}
                           {involvedTeacher ? (

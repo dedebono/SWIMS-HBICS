@@ -75,12 +75,23 @@ describe('role vocabulary', () => {
     expect(frontendRoles).not.toContain(STUDENT);
   });
 
-  it('migration 047 keeps the DB constraint in sync', () => {
-    const sql = fs.readFileSync(
-      path.resolve(__dirname, '../../db/migrations/047_align_roles.sql'),
-      'utf-8',
-    );
-    const constraint = sql.match(/users_role_check CHECK \(role IN \(([\s\S]*?)\)\);/);
+  it('the latest users_role_check migration keeps the DB constraint in sync', () => {
+    // Baca SEMUA file migrasi yang menulis ulang `users_role_check` dan pakai
+    // yang TERAKHIR (urut nama file, mis. 059_character_coordinator.sql) —
+    // role baru bisa ditambah lewat migrasi berikutnya tanpa menyentuh 047.
+    const dir = path.resolve(__dirname, '../../db/migrations');
+    const files = fs
+      .readdirSync(dir)
+      .filter((f) => f.endsWith('.sql'))
+      .sort();
+    const writers = files.filter((f) => {
+      const sql = fs.readFileSync(path.join(dir, f), 'utf-8');
+      return /users_role_check CHECK \(role IN \(/.test(sql);
+    });
+    expect(writers.length).toBeGreaterThan(0);
+    const constraint = fs
+      .readFileSync(path.join(dir, writers[writers.length - 1]), 'utf-8')
+      .match(/users_role_check CHECK \(role IN \(([\s\S]*?)\)\);/);
     expect(constraint).not.toBeNull();
     const dbRoles = Array.from((constraint![1] ?? '').matchAll(/'([A-Z_]+)'/g), (m) => m[1]);
 

@@ -82,6 +82,23 @@ async function lookupDynamicPermission(
 }
 
 /**
+ * Non-middleware permission probe untuk dipakai DI DALAM handler — mis. reschedule
+ * mengizinkan role apa pun yang punya `appointments update`, ATAU pemilik janji
+ * temu (pembuat/konselor) meski rolenya tidak punya permission update.
+ */
+export async function isAllowed(
+  tenantId: string,
+  role: string,
+  resource: string,
+  action: string,
+): Promise<boolean> {
+  const dbAllowed = await lookupDynamicPermission(tenantId, role, resource, action);
+  if (dbAllowed !== undefined) return dbAllowed;
+  const resourcePerms = PERMISSIONS[role as Role]?.[resource];
+  return Boolean(resourcePerms?.[action as Action]);
+}
+
+/**
  * Enforce Attribute-Based Access Control rules per role.
  * Throws ForbiddenError if the ABAC constraint is violated.
  */

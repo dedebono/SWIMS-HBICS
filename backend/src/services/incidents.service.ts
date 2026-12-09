@@ -15,9 +15,12 @@ export interface CreateIncidentInput {
   severity: string;
   description: string;
   location?: string;
+  jenjang?: string;
+  student_grade?: string;
   incident_at: string;
   witnesses?: Array<{ user_id?: string; name: string; statement?: string }>;
   immediate_actions?: string;
+  metadata?: Record<string, unknown>;
 }
 
 export interface UpdateIncidentInput {
@@ -30,6 +33,8 @@ export interface UpdateIncidentInput {
   witnesses?: Array<{ user_id?: string; name: string; statement?: string }>;
   immediate_actions?: string;
   language_flag?: boolean;
+  jenjang?: string;
+  student_grade?: string;
 }
 
 export interface ListIncidentsParams {
@@ -56,8 +61,9 @@ export async function createIncident(
     const { rows } = await client.query<IncidentRow>(
       `INSERT INTO incidents (
         tenant_id, case_id, student_id, category, sub_category, severity,
-        description, location, incident_at, reported_by, witnesses, immediate_actions
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+        description, location, incident_at, reported_by, witnesses, immediate_actions,
+        metadata, jenjang, student_grade
+      ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)
       RETURNING *`,
       [
         tenantId,
@@ -72,6 +78,9 @@ export async function createIncident(
         reportedBy,
         JSON.stringify(input.witnesses ?? []),
         input.immediate_actions ?? null,
+        JSON.stringify(input.metadata ?? {}),
+        input.jenjang ?? null,
+        input.student_grade ?? null,
       ],
     );
 
@@ -104,10 +113,15 @@ export async function createIncident(
 
 // ─── List Incidents ──────────────────────────────────────────────────────────
 
+/** IncidentRow + nama lengkap guru yang melapor (reported_by). */
+export type IncidentWithReporter = IncidentRow & {
+  reported_by_name: string | null;
+};
+
 export async function listIncidents(
   tenantId: string,
   params: ListIncidentsParams,
-): Promise<{ incidents: IncidentRow[]; total: number }> {
+): Promise<{ incidents: IncidentWithReporter[]; total: number }> {
   const conditions: string[] = ['i.deleted_at IS NULL'];
   const values: unknown[] = [tenantId];
   let paramIdx = 2;
@@ -134,9 +148,11 @@ export async function listIncidents(
     values,
   );
 
-  const dataResult = await queryWithTenant<IncidentRow>(
+  const dataResult = await queryWithTenant<IncidentWithReporter>(
     tenantId,
-    `SELECT i.* FROM incidents i
+    `SELECT i.*, ru.full_name AS reported_by_name
+     FROM incidents i
+     LEFT JOIN users ru ON ru.user_id = i.reported_by
      WHERE i.tenant_id = $1 AND ${whereClause}
      ORDER BY i.incident_at DESC
      LIMIT $${paramIdx} OFFSET $${paramIdx + 1}`,
@@ -202,6 +218,14 @@ export async function updateIncident(
   if (input.location !== undefined) {
     setClauses.push(`location = $${paramIdx++}`);
     values.push(input.location);
+  }
+  if (input.jenjang !== undefined) {
+    setClauses.push(`jenjang = $${paramIdx++}`);
+    values.push(input.jenjang);
+  }
+  if (input.student_grade !== undefined) {
+    setClauses.push(`student_grade = $${paramIdx++}`);
+    values.push(input.student_grade);
   }
   if (input.incident_at !== undefined) {
     setClauses.push(`incident_at = $${paramIdx++}`);
@@ -291,11 +315,12 @@ export async function listIncidentsByReporter(
   tenantId: string,
   userId: string,
   limit: number = 50,
-): Promise<IncidentRow[]> {
-  const { rows } = await queryWithTenant<IncidentRow>(
+): Promise<IncidentWithReporter[]> {
+  const { rows } = await queryWithTenant<IncidentWithReporter>(
     tenantId,
-    `SELECT i.*
+    `SELECT i.*, ru.full_name AS reported_by_name
      FROM incidents i
+     LEFT JOIN users ru ON ru.user_id = i.reported_by
      WHERE i.tenant_id = $1
        AND i.reported_by = $2
        AND i.deleted_at IS NULL

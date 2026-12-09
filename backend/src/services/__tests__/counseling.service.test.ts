@@ -19,11 +19,18 @@ vi.mock('../../db/pool.js', async (importOriginal) => {
 
 vi.mock('../../utils/audit-log.js', () => ({ auditLog: vi.fn().mockResolvedValue(undefined) }));
 
+// ALUR BARU: professional TIDAK auto-rujuk psikolog. Mock harus terpanggil-nol.
 const referral = vi.hoisted(() => ({
   createReferralToken: vi.fn().mockResolvedValue({ token: 'tok-123', tokenId: 'tokid-1' }),
   sendReferralNotification: vi.fn().mockResolvedValue({ success: true }),
 }));
 vi.mock('../psychologist-referral.service.js', () => referral);
+
+const inApp = vi.hoisted(() => ({
+  createNotification: vi.fn().mockResolvedValue(null),
+  notifyUsers: vi.fn().mockResolvedValue(undefined),
+}));
+vi.mock('../notifications.service.js', () => inApp);
 
 /** The active appointment_* question list the teacher form renders. */
 vi.mock('../quisioner-lists.service.js', () => ({
@@ -62,6 +69,7 @@ const TENANT = 'tenant-1';
 const CASE_ID = 'case-1';
 const STUDENT = 'student-1';
 const TEACHER = 'teacher-1'; // a real users row — created_for FKs here
+const COUNSELOR = 'counselor-1'; // assigned_counselor of the case
 
 /**
  * Build an answers payload whose total score decides the branch. The score is
@@ -104,28 +112,19 @@ async function route(tenantId: string, sql: string, params: unknown[] = []) {
   // counseling_submissions duplicate check → none
   if (sql.includes('FROM counseling_submissions')) return { rows: [] };
 
-  // appointment lookup for the referral token
-  if (sql.includes('SELECT appointment_id FROM appointments')) {
-    return { rows: [{ appointment_id: 'appt-1' }] };
+  // Konselor penanggung jawab kasus (alur professional baru).
+  if (sql.includes('SELECT assigned_counselor FROM cases')) {
+    return { rows: [{ assigned_counselor: COUNSELOR }] };
   }
-
-  // parent contact lookup — must NOT reference parent_phone/parent_name
-  if (sql.includes('FROM students s')) {
-    return {
-      rows: [
-        {
-          student_name: 'Ananda Test',
-          parent_phone: '628123456789',
-          tenant_slug: 'hbics',
-        },
-      ],
-    };
+  // Fallback: konselor aktif pertama saat kasus tidak punya assigned_counselor.
+  if (sql.includes("role = 'COUNSELOR'")) {
+    return { rows: [{ user_id: COUNSELOR }] };
   }
 
   return { rows: [], rowCount: 0 };
 }
 
-describe('submitCaseCounseling — appointment insert + parent notification', () => {
+describe('submitCaseCounseling — counselor-led referral flow', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     calls.length = 0;
@@ -141,32 +140,35 @@ describe('submitCaseCounseling — appointment insert + parent notification', ()
       student_id: STUDENT,
     });
 
-    const insert = calls.find((s) => s.includes('INSERT INTO appointments'));
-    expect(insert).toBeDefined();
-
     const idx = calls.findIndex((s) => s.includes('INSERT INTO appointments'));
+    expect(idx).toBeGreaterThanOrEqual(0);
     // positional params: [tenantId, created_by, created_for, student_id, ...]
     const params = boundParams[idx];
     expect(params[2]).toBe(TEACHER);   // created_for → a users row, not a student
     expect(params[3]).toBe(STUDENT);   // student_id carries the student
   });
 
-  it('never selects parent_phone/parent_name from students (columns do not exist)', async () => {
+  it('professional branch: appointment goes to the case counselor with status pending', async () => {
     await submitCaseCounseling(TENANT, {
       caseId: CASE_ID,
-      answers: answers(9), // → 'professional' branch, sends notification
+      answers: answers(9), // → 'professional'
       submitted_by: TEACHER,
       student_id: STUDENT,
     });
 
-    const studentQuery = calls.find((s) => s.includes('FROM students s'));
-    expect(studentQuery).toBeDefined();
-    expect(studentQuery).not.toContain('s.parent_phone');
-    expect(studentQuery).not.toContain('s.parent_name');
-    expect(studentQuery).toContain('s.phone_number');
+    const idx = calls.findIndex((s) => s.includes('INSERT INTO appointments'));
+    expect(idx).toBeGreaterThanOrEqual(0);
+    const sql = calls[idx];
+    expect(sql).toContain("'pending'");
+    expect(sql).toContain('counselor_id');
+
+    const params = boundParams[idx];
+    expect(params[2]).toBe(COUNSELOR); // created_for → konselor
+    expect(params[4]).toBe(COUNSELOR); // counselor_id → konselor
+    expect(params[3]).toBe(STUDENT);
   });
 
-  it('sends the WhatsApp parent notification on the professional branch', async () => {
+  it('professional branch: notifies the counselor in-app, never the parent WA referral', async () => {
     await submitCaseCounseling(TENANT, {
       caseId: CASE_ID,
       answers: answers(9),
@@ -174,33 +176,40 @@ describe('submitCaseCounseling — appointment insert + parent notification', ()
       student_id: STUDENT,
     });
 
-    expect(referral.createReferralToken).toHaveBeenCalledWith(
+    expect(inApp.createNotification).toHaveBeenCalledWith(
       TENANT,
       expect.objectContaining({
-        studentId: STUDENT,
-        parentPhone: '628123456789',
-        studentName: 'Ananda Test',
-        caseId: CASE_ID,
+        user_id: COUNSELOR,
+        type: 'COUNSELING_REFERRAL',
+        link: `/dashboard/cases/${CASE_ID}`,
       }),
     );
-    expect(referral.sendReferralNotification).toHaveBeenCalledWith(
-      TENANT,
-      '628123456789',
-      'Bapak/Ibu',
-      'Ananda Test',
-      expect.stringContaining('/quisioner/psychologist-referral?t=hbics&token=tok-123'),
-    );
+    // Tidak langsung ke psikolog: token rujukan & WA orang tua TIDAK terkirim.
+    expect(referral.createReferralToken).not.toHaveBeenCalled();
+    expect(referral.sendReferralNotification).not.toHaveBeenCalled();
   });
 
-  it('skips the notification when the student has no parent phone on file', async () => {
+  it('professional branch: no query ever reads parent contact from students', async () => {
+    await submitCaseCounseling(TENANT, {
+      caseId: CASE_ID,
+      answers: answers(9),
+      submitted_by: TEACHER,
+      student_id: STUDENT,
+    });
+
+    // Tabel students tidak punya parent_phone — alur baru tidak menyentuhnya.
+    const studentQuery = calls.find((s) => s.includes('FROM students'));
+    expect(studentQuery).toBeUndefined();
+  });
+
+  it('professional branch: falls back to the first active counselor when the case has none', async () => {
+    // Override routing: kasus tanpa assigned_counselor.
     const pool = await import('../../db/pool.js');
     (pool.queryWithTenant as any).mockImplementation(async (t: string, sql: string, params: unknown[] = []) => {
-      // Same routing as the default, but the parent lookup yields no phone.
-      if (sql.includes('FROM students s')) {
-        calls.push(sql.replace(/\s+/g, ' ').trim());
-        boundParams.push(params);
-        return { rows: [{ student_name: 'No Contact', parent_phone: null, tenant_slug: 'hbics' }] };
-      }
+      calls.push(sql.replace(/\s+/g, ' ').trim());
+      boundParams.push(params);
+      if (sql.includes('SELECT assigned_counselor FROM cases')) return { rows: [{ assigned_counselor: null }] };
+      if (sql.includes("role = 'COUNSELOR'")) return { rows: [{ user_id: COUNSELOR }] };
       return route(t, sql, params);
     });
 
@@ -211,11 +220,17 @@ describe('submitCaseCounseling — appointment insert + parent notification', ()
       student_id: STUDENT,
     });
 
-    expect(referral.sendReferralNotification).not.toHaveBeenCalled();
+    const idx = calls.findIndex((s) => s.includes('INSERT INTO appointments'));
+    const params = boundParams[idx];
+    expect(params[2]).toBe(COUNSELOR); // fallback konselor aktif
+    expect(inApp.createNotification).toHaveBeenCalledWith(
+      TENANT,
+      expect.objectContaining({ user_id: COUNSELOR }),
+    );
   });
 
   it('still persists the submission when the notification fails (non-fatal)', async () => {
-    referral.sendReferralNotification.mockRejectedValueOnce(new Error('WhatsApp gateway down'));
+    inApp.createNotification.mockRejectedValueOnce(new Error('notification service down'));
 
     await expect(
       submitCaseCounseling(TENANT, {

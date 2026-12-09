@@ -25,6 +25,8 @@ export interface DisciplineBehaviorGroup {
   category_id: number;
   group_name: string;
   description: string | null;
+  /** Jenjang handbook dari perilaku-perilaku dalam group ini (KB-TK/SD/SMP-SMA). */
+  education_level_code?: string | null;
 }
 
 export interface DisciplineBehaviorDetail {
@@ -192,8 +194,20 @@ export async function listBehaviorGroups(tenantId: string, categoryId?: number):
   const { rows } = await queryWithTenant<DisciplineBehaviorGroup>(
     tenantId,
     categoryId
-      ? `SELECT * FROM discipline_behavior_groups WHERE category_id = $1 ORDER BY id`
-      : `SELECT * FROM discipline_behavior_groups ORDER BY id`,
+      ? `SELECT bg.*,
+             (SELECT el.code FROM discipline_behavior_details bd
+              JOIN discipline_behavior_levels bl ON bl.behavior_id = bd.id
+              JOIN discipline_education_levels el ON el.id = bl.level_id
+              WHERE bd.group_id = bg.id
+              GROUP BY el.code LIMIT 1) AS education_level_code
+         FROM discipline_behavior_groups bg WHERE bg.category_id = $1 ORDER BY bg.id`
+      : `SELECT bg.*,
+             (SELECT el.code FROM discipline_behavior_details bd
+              JOIN discipline_behavior_levels bl ON bl.behavior_id = bd.id
+              JOIN discipline_education_levels el ON el.id = bl.level_id
+              WHERE bd.group_id = bg.id
+              GROUP BY el.code LIMIT 1) AS education_level_code
+         FROM discipline_behavior_groups bg ORDER BY bg.id`,
     categoryId ? [categoryId] : [],
   );
   return rows;

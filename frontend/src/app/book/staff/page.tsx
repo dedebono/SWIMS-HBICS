@@ -115,7 +115,7 @@ function CombinedIntakeInner() {
       return;
     }
     (async () => {
-      const cfg = await apiClient<Counselor[]>(`/counseling/booking/config?t=${encodeURIComponent(slug)}`);
+      const cfg = await apiClient<Counselor[]>(`/counseling/booking/config?t=${encodeURIComponent(slug)}&audience=personal`);
       if (!cfg.success || !cfg.data) {
         setPhase('error');
         setMessage('Gagal memuat data konselor.');

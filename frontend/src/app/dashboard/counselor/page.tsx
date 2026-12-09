@@ -10,6 +10,7 @@ import {
   ArrowRight,
   CalendarClock,
   CalendarDays,
+  ChevronDown,
   Clock,
   Plus,
   RefreshCw,
@@ -70,6 +71,7 @@ interface AvailabilitySlot {
   repeat_pattern?: string | null;
   repeat_day?: number | null;
   parent_slot_id?: string | null;
+  audience?: 'student' | 'personal' | 'both';
 }
 
 interface BookedAppointment {
@@ -186,7 +188,8 @@ export default function CounselorDashboardPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [availability, setAvailability] = useState<AvailabilitySlot[]>([]);
-  const [slotForm, setSlotForm] = useState({ slot_start: "", slot_end: "" });
+  const [slotForm, setSlotForm] = useState<{ slot_start: string; audience: 'student' | 'personal' | 'both' }>({ slot_start: "", audience: "student" });
+  const [repeatUntil, setRepeatUntil] = useState("");
   const [repeatEnabled, setRepeatEnabled] = useState(false);
   const [repeatPattern, setRepeatPattern] = useState<'weekly' | 'biweekly' | 'monthly'>('weekly');
   const [repeatWeeks, setRepeatWeeks] = useState<1 | 2 | 3 | 4>(1);
@@ -195,12 +198,22 @@ export default function CounselorDashboardPage() {
   const [bookedAppointment, setBookedAppointment] = useState<BookedAppointment | null>(null);
   const [loadingAppointment, setLoadingAppointment] = useState(false);
   const [moveDialogOpen, setMoveDialogOpen] = useState(false);
+  const [slotToDelete, setSlotToDelete] = useState<string | null>(null);
+  const [deleteLoading, setDeleteLoading] = useState(false);
   const [moveSlot, setMoveSlot] = useState<AvailabilitySlot | null>(null);
   const [moveLoading, setMoveLoading] = useState(false);
   const [moveTargetSlotId, setMoveTargetSlotId] = useState<string>('');
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
-  const [slotToDelete, setSlotToDelete] = useState<string | null>(null);
-  const [deleteLoading, setDeleteLoading] = useState(false);
+
+  // Daftar slot: collapsible + filter status + pagination
+  const [slotListOpen, setSlotListOpen] = useState(true);
+  const [statusFilter, setStatusFilter] = useState<'all' | 'aktif' | 'nonaktif'>('all');
+  const [slotPage, setSlotPage] = useState(1);
+  const SLOT_PAGE_SIZE = 10;
+  // Multi-select hapus bersamaan
+  const [selectedSlotIds, setSelectedSlotIds] = useState<string[]>([]);
+  const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   const fetchDashboard = async () => {
     setLoading(true);
@@ -237,18 +250,41 @@ export default function CounselorDashboardPage() {
     e.preventDefault();
     const user = JSON.parse(localStorage.getItem('swims_user') || '{}');
     if (!user.user_id) { toast.error('Sesi tidak valid.'); return; }
+
+    // Slot selalu berdurasi 1 jam — hanya jam mulai yang diisi user.
+    const startUTC = localDatetimeToUTC(slotForm.slot_start);
+    const slotEndUTC = new Date(new Date(startUTC).getTime() + 60 * 60 * 1000).toISOString();
     const payload: Record<string, unknown> = {
-      slot_start: localDatetimeToUTC(slotForm.slot_start),
-      slot_end: localDatetimeToUTC(slotForm.slot_end),
+      slot_start: startUTC,
+      slot_end: slotEndUTC,
+      audience: slotForm.audience,
     };
+
     if (repeatEnabled) {
+      // "Ulangi Sampai" (tanggal saja) membatasi berapa banyak kemunculan pola.
+      if (!repeatUntil) { toast.error('Isi tanggal "Ulangi Sampai" untuk pola berulang.'); return; }
+      const startLocal = new Date(slotForm.slot_start);
+      const endLocal = new Date(`${repeatUntil}T23:59:59`);
+      if (endLocal < startLocal) { toast.error('Tanggal "Ulangi Sampai" harus setelah tanggal mulai.'); return; }
+      const diffDays = Math.floor((endLocal.getTime() - startLocal.getTime()) / (24 * 60 * 60 * 1000));
+      let count = 1;
+      if (repeatPattern === 'weekly') count = Math.floor(diffDays / 7) + 1;
+      else if (repeatPattern === 'biweekly') count = Math.floor(diffDays / 7 / repeatWeeks) + 1;
+      else {
+        const months = (endLocal.getFullYear() - startLocal.getFullYear()) * 12 + (endLocal.getMonth() - startLocal.getMonth());
+        count = months + 1;
+      }
       payload.repeat_pattern = repeatPattern;
       payload.repeat_weeks = repeatWeeks;
+      // Batas backend 52 kemunculan — cukup untuk ±1 tahun pola mingguan.
+      payload.repeat_count = Math.min(Math.max(count, 1), 52);
     }
+
     const res = await apiClient('/availability', { method: 'POST', body: payload });
     if (res.success) {
       toast.success(repeatEnabled ? 'Slot berulang ditambahkan' : 'Slot ketersediaan ditambahkan');
-      setSlotForm({ slot_start: '', slot_end: '' });
+      setSlotForm({ slot_start: '', audience: slotForm.audience });
+      setRepeatUntil('');
       setRepeatEnabled(false);
       fetchDashboard();
     } else {
@@ -278,8 +314,26 @@ export default function CounselorDashboardPage() {
     setDeleteLoading(false);
     setDeleteDialogOpen(false);
     setSlotToDelete(null);
-    if (res.success) { toast.success('Slot dihapus'); fetchDashboard(); }
+    if (res.success) { toast.success('Slot dihapus'); setSelectedSlotIds([]); fetchDashboard(); }
     else { toast.error('Gagal menghapus slot'); }
+  };
+
+  const confirmBulkDeleteSlots = async () => {
+    if (selectedSlotIds.length === 0) return;
+    setBulkDeleting(true);
+    const results = await Promise.allSettled(
+      selectedSlotIds.map((id) => apiClient(`/availability/${id}`, { method: 'DELETE' })),
+    );
+    const ok = results.filter(
+      (r) => r.status === 'fulfilled' && (r.value as { success?: boolean }).success,
+    ).length;
+    const failed = selectedSlotIds.length - ok;
+    setBulkDeleting(false);
+    setBulkDeleteOpen(false);
+    setSelectedSlotIds([]);
+    if (ok > 0) toast.success(`${ok} slot dihapus`);
+    if (failed > 0) toast.error(`${failed} slot gagal dihapus`);
+    fetchDashboard();
   };
 
   useEffect(() => {
@@ -295,6 +349,26 @@ export default function CounselorDashboardPage() {
     .sort((a, b) => new Date(a.slot_start).getTime() - new Date(b.slot_start).getTime());
   const freeSlots = sortedSlots.filter((s) => s.is_available && !s.appointment_id);
   const movableSlots = freeSlots.filter((s) => s.slot_id !== moveSlot?.slot_id);
+
+  // Filter status daftar slot. "Aktif (auto aktif)" = slot tersedia/dipesan
+  // (otomatis aktif begitu dibuat), "Nonaktif" = dimatikan manual.
+  const filteredSlots =
+    statusFilter === 'aktif'
+      ? sortedSlots.filter((s) => s.is_available)
+      : statusFilter === 'nonaktif'
+        ? sortedSlots.filter((s) => !s.is_available)
+        : sortedSlots;
+  const slotTotalPages = Math.max(1, Math.ceil(filteredSlots.length / SLOT_PAGE_SIZE));
+  const safeSlotPage = Math.min(slotPage, slotTotalPages);
+  const pagedSlots = filteredSlots.slice(
+    (safeSlotPage - 1) * SLOT_PAGE_SIZE,
+    safeSlotPage * SLOT_PAGE_SIZE,
+  );
+  const audienceLabel: Record<string, { label: string; tone: 'info' | 'purple' | 'neutral' }> = {
+    student: { label: 'Siswa', tone: 'info' },
+    personal: { label: 'Personal / Staf', tone: 'purple' },
+    both: { label: 'Semua', tone: 'neutral' },
+  };
 
   return (
     <div className="space-y-6">
@@ -420,14 +494,39 @@ export default function CounselorDashboardPage() {
                 />
               </div>
               <div className="space-y-1.5">
-                <Label htmlFor="slot-end">Selesai</Label>
-                <Input
-                  id="slot-end"
-                  type="datetime-local"
-                  value={slotForm.slot_end}
-                  onChange={(e) => setSlotForm({ ...slotForm, slot_end: e.target.value })}
-                  required
-                />
+                {repeatEnabled ? (
+                  <>
+                    <Label htmlFor="slot-repeat-until">Ulangi Sampai</Label>
+                    <Input
+                      id="slot-repeat-until"
+                      type="date"
+                      value={repeatUntil}
+                      onChange={(e) => setRepeatUntil(e.target.value)}
+                      required
+                    />
+                  </>
+                ) : (
+                  <>
+                    <Label htmlFor="slot-duration">Durasi</Label>
+                    <div className="flex h-10 items-center gap-2 rounded-[10px] border border-input bg-muted/40 px-3.5">
+                      <Clock className="size-4 text-muted-foreground" />
+                      <span className="text-sm text-secondary-text">Otomatis 1 jam</span>
+                    </div>
+                  </>
+                )}
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="slot-audience">Untuk</Label>
+                <select
+                  id="slot-audience"
+                  className="h-10 w-full rounded-[10px] border border-input bg-card px-3 text-sm text-card-foreground outline-none focus-visible:border-primary"
+                  value={slotForm.audience}
+                  onChange={(e) => setSlotForm({ ...slotForm, audience: e.target.value as 'student' | 'personal' | 'both' })}
+                >
+                  <option value="student">Siswa</option>
+                  <option value="personal">Personal / Staf</option>
+                  <option value="both">Semua</option>
+                </select>
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="slot-repeat">Pola Berulang</Label>
@@ -503,32 +602,140 @@ export default function CounselorDashboardPage() {
           )}
 
           <div className="space-y-3">
-            <Label className="flex items-center gap-2">
-              <CalendarClock className="size-4 text-primary" />
-              Daftar Slot ({sortedSlots.length})
-            </Label>
-            {sortedSlots.length === 0 ? (
+            {/* Header collapsible */}
+            <button
+              type="button"
+              onClick={() => setSlotListOpen((v) => !v)}
+              className="flex w-full items-center justify-between gap-2 rounded-lg px-1 py-1 text-left hover:bg-muted/50"
+              aria-expanded={slotListOpen}
+            >
+              <Label className="flex items-center gap-2">
+                <CalendarClock className="size-4 text-primary" />
+                Daftar Slot ({sortedSlots.length})
+              </Label>
+              <ChevronDown
+                className={`size-4 text-muted-foreground transition-transform ${slotListOpen ? "" : "-rotate-90"}`}
+              />
+            </button>
+
+            {slotListOpen && (
+              <>
+            {/* Filter status */}
+            <div className="flex flex-wrap items-center gap-2">
+              {([
+                { key: 'all', label: 'Semua' },
+                { key: 'aktif', label: 'Aktif (auto aktif)' },
+                { key: 'nonaktif', label: 'Nonaktif' },
+              ] as const).map((f) => (
+                <button
+                  key={f.key}
+                  type="button"
+                  onClick={() => { setStatusFilter(f.key); setSlotPage(1); }}
+                  aria-pressed={statusFilter === f.key}
+                  className={`rounded-full border px-3.5 py-1.5 text-xs font-medium transition-colors ${
+                    statusFilter === f.key
+                      ? 'border-primary/30 bg-primary-softer text-primary'
+                      : 'border-border bg-card text-secondary-text hover:bg-muted/50'
+                  }`}
+                >
+                  {f.label}
+                </button>
+              ))}
+            </div>
+
+            {filteredSlots.length === 0 ? (
               <div className="rounded-2xl border border-dashed border-border">
                 <EmptyState
                   icon={<CalendarDays className="size-6" />}
-                  title="Belum ada slot ketersediaan"
-                  description="Tambahkan slot waktu di atas agar siswa dan staf dapat melakukan pemesanan konseling."
+                  title={sortedSlots.length === 0 ? "Belum ada slot ketersediaan" : "Tidak ada slot dengan filter ini"}
+                  description={
+                    sortedSlots.length === 0
+                      ? "Tambahkan slot waktu di atas agar siswa dan staf dapat melakukan pemesanan konseling."
+                      : "Coba pilih filter status lain."
+                  }
                 />
               </div>
             ) : (
+              <>
+              {/* Toolbar pilihan */}
+              {selectedSlotIds.length > 0 && (
+                <div className="flex flex-wrap items-center gap-3 rounded-xl border border-primary/20 bg-primary-softer px-4 py-2.5">
+                  <span className="text-sm font-medium text-primary">
+                    {selectedSlotIds.length} slot dipilih
+                  </span>
+                  <Button
+                    size="xs"
+                    variant="ghost"
+                    className="text-secondary-text"
+                    onClick={() => setSelectedSlotIds([])}
+                    disabled={bulkDeleting}
+                  >
+                    Bersihkan
+                  </Button>
+                  <Button
+                    size="xs"
+                    variant="destructive"
+                    className="ml-auto"
+                    onClick={() => setBulkDeleteOpen(true)}
+                    disabled={bulkDeleting}
+                  >
+                    <Trash2 className="size-3.5" />
+                    Hapus Terpilih
+                  </Button>
+                </div>
+              )}
               <DataTable>
                 <TableHead>
                   <TableRow>
+                    <TableHeaderCell scope="col" className="w-10">
+                      <input
+                        type="checkbox"
+                        className="size-4 cursor-pointer accent-primary"
+                        aria-label="Pilih semua slot di halaman ini"
+                        checked={
+                          pagedSlots.some((s) => !s.appointment_id) &&
+                          pagedSlots.filter((s) => !s.appointment_id).every((s) => selectedSlotIds.includes(s.slot_id))
+                        }
+                        onChange={(e) => {
+                          const pageSelectable = pagedSlots.filter((s) => !s.appointment_id).map((s) => s.slot_id);
+                          setSelectedSlotIds((prev) => {
+                            if (e.target.checked) {
+                              return Array.from(new Set([...prev, ...pageSelectable]));
+                            }
+                            return prev.filter((id) => !pageSelectable.includes(id));
+                          });
+                        }}
+                      />
+                    </TableHeaderCell>
                     <TableHeaderCell scope="col">Tanggal</TableHeaderCell>
                     <TableHeaderCell scope="col">Waktu</TableHeaderCell>
                     <TableHeaderCell scope="col">Status</TableHeaderCell>
+                    <TableHeaderCell scope="col">Kelompok</TableHeaderCell>
                     <TableHeaderCell scope="col">Pola</TableHeaderCell>
                     <TableHeaderCell scope="col" className="text-right">Aksi</TableHeaderCell>
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {sortedSlots.map((s) => (
+                  {pagedSlots.map((s) => {
+                    const aud = audienceLabel[s.audience ?? 'both'] ?? audienceLabel.both;
+                    const selectable = !s.appointment_id;
+                    const checked = selectedSlotIds.includes(s.slot_id);
+                    return (
                     <TableRow key={s.slot_id}>
+                      <TableCell>
+                        <input
+                          type="checkbox"
+                          className="size-4 accent-primary disabled:cursor-not-allowed disabled:opacity-40"
+                          aria-label={`Pilih slot ${formatLocalTime(s.slot_start)}`}
+                          checked={checked}
+                          disabled={!selectable}
+                          onChange={(e) => {
+                            setSelectedSlotIds((prev) =>
+                              e.target.checked ? [...prev, s.slot_id] : prev.filter((id) => id !== s.slot_id),
+                            );
+                          }}
+                        />
+                      </TableCell>
                       <TableCell className="text-sm font-semibold text-heading">
                         {formatLocalTime(s.slot_start).split(',')[0]}
                       </TableCell>
@@ -543,6 +750,9 @@ export default function CounselorDashboardPage() {
                         ) : (
                           <StatusBadge tone="neutral" label="Nonaktif" />
                         )}
+                      </TableCell>
+                      <TableCell>
+                        <StatusBadge tone={aud.tone} label={aud.label} />
                       </TableCell>
                       <TableCell className="text-xs text-muted-foreground">
                         {s.repeat_pattern ? repeatLabels[s.repeat_pattern] ?? s.repeat_pattern : "—"}
@@ -574,9 +784,46 @@ export default function CounselorDashboardPage() {
                         )}
                       </TableCell>
                     </TableRow>
-                  ))}
+                    );
+                  })}
                 </TableBody>
               </DataTable>
+
+              {/* Pagination */}
+              {slotTotalPages > 1 && (
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <p className="text-xs text-muted-foreground">
+                    Menampilkan {(safeSlotPage - 1) * SLOT_PAGE_SIZE + 1}–
+                    {Math.min(safeSlotPage * SLOT_PAGE_SIZE, filteredSlots.length)} dari{" "}
+                    {filteredSlots.length} slot
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={safeSlotPage <= 1}
+                      onClick={() => setSlotPage(safeSlotPage - 1)}
+                    >
+                      Sebelumnya
+                    </Button>
+                    <span className="text-xs text-muted-foreground">
+                      Halaman {safeSlotPage} / {slotTotalPages}
+                    </span>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={safeSlotPage >= slotTotalPages}
+                      onClick={() => setSlotPage(safeSlotPage + 1)}
+                    >
+                      Berikutnya
+                    </Button>
+                  </div>
+                </div>
+              )}
+              </>
+            )}
+
+              </>
             )}
           </div>
         </CardContent>
@@ -713,6 +960,26 @@ export default function CounselorDashboardPage() {
             </Button>
             <Button variant="destructive" onClick={confirmDeleteSlot} disabled={deleteLoading}>
               {deleteLoading ? 'Menghapus…' : 'Hapus'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Dialog: hapus slot terpilih (massal) */}
+      <Dialog open={bulkDeleteOpen} onOpenChange={setBulkDeleteOpen}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Hapus {selectedSlotIds.length} Slot Terpilih</DialogTitle>
+            <DialogDescription>
+              Slot yang dihapus tidak dapat dikembalikan. Slot dengan janji temu aktif tidak bisa dihapus.
+            </DialogDescription>
+          </DialogHeader>
+          <DialogFooter>
+            <Button variant="outline" size="sm" onClick={() => setBulkDeleteOpen(false)} disabled={bulkDeleting}>
+              Batal
+            </Button>
+            <Button variant="destructive" onClick={confirmBulkDeleteSlots} disabled={bulkDeleting}>
+              {bulkDeleting ? 'Menghapus…' : `Hapus ${selectedSlotIds.length} Slot`}
             </Button>
           </DialogFooter>
         </DialogContent>

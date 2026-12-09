@@ -52,6 +52,8 @@ interface CounselorAppt {
   created_for: string;
   created_for_name?: string | null;
   student_id?: string | null;
+  /** Judul kasus terkait (siswa): `Kasus Nama #id (Kategori — Kelompok)`. */
+  case_title?: string | null;
 }
 
 interface ReferralView {
@@ -101,7 +103,8 @@ export default function CounselingSessions() {
     setLoading(true);
     const user = JSON.parse(localStorage.getItem('swims_user') || '{}');
     const [apptRes, refRes] = await Promise.all([
-      apiClient<CounselorAppt[]>(`/appointments?counselor_id=${user.user_id}`),
+      // Hanya janji temu PERSONAL (guru/staf) — sesi siswa tampil di halaman Konseling Siswa.
+      apiClient<CounselorAppt[]>(`/appointments?counselor_id=${user.user_id}&type=personal`),
       apiClient<ReferralView[]>('/referrals'),
     ]);
     if (apptRes.success && apptRes.data) {
@@ -174,8 +177,7 @@ export default function CounselingSessions() {
   const pendingReferrals = appointments.filter(
     (a) => referralFor(a.appointment_id)?.status === 'pending'
   ).length;
-  const studentSessions = appointments.filter((a) => a.type === 'student').length;
-  const personalSessions = appointments.length - studentSessions;
+  const confirmedSessions = appointments.filter((a) => a.status === 'confirmed').length;
 
   return (
     <div className="space-y-6">
@@ -188,9 +190,9 @@ export default function CounselingSessions() {
           iconTone="blue"
         />
         <StatCard
-          label="Sesi Siswa"
-          value={studentSessions}
-          hint="Konseling untuk siswa"
+          label="Sesi Terkonfirmasi"
+          value={confirmedSessions}
+          hint="Janji temu personal yang sudah terjadwal"
           icon={<Users className="size-5" />}
           iconTone="purple"
         />
@@ -209,8 +211,9 @@ export default function CounselingSessions() {
         <CardHeader>
           <CardTitle>Janji Temu &amp; Rujukan Saya</CardTitle>
           <CardDescription>
-            Isi hasil sesi konseling (poin 6) dan buat rujukan psikolog — disetujui 2 pihak (Anda +
-            School Head). Sesi personal: {personalSessions}.
+            Isi hasil sesi konseling (poin 6) dan buat rujukan psikolog — disetujui 2 pihak (Anda +{' '}
+            School Head). Hanya janji temu personal (guru/staf) — sesi siswa ada di menu Konseling
+            Siswa.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -240,10 +243,10 @@ export default function CounselingSessions() {
                       </IconBox>
                       <div className="min-w-0 space-y-1">
                         <p className="font-heading text-sm font-semibold text-heading">
-                          {a.created_for_name ?? a.created_for ?? 'Tanpa nama'}
+                          {a.case_title ?? a.created_for_name ?? a.created_for ?? 'Tanpa nama'}
                         </p>
                         <p className="text-xs text-muted-foreground">
-                          {a.type === 'student' ? 'Sesi Siswa' : 'Sesi Personal (Guru/Staf)'}
+                          Sesi Personal (Guru/Staf)
                         </p>
                         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 pt-0.5">
                           <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">

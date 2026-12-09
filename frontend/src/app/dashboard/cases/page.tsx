@@ -65,6 +65,8 @@ interface CaseRow {
   updated_at: string;
   student_name?: string;
   reported_by_name?: string;
+  categories?: string | null;
+  sub_categories?: string | null;
 }
 
 interface TeacherItem {
@@ -125,10 +127,17 @@ function formatDate(iso: string): string {
   return d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-/** Judul kasus ringkas: "Kasus Nama Siswa #xxxxxxxx". */
-function caseTitle(c: { case_id: string; student_name?: string | null }): string {
+/** Judul kasus ringkas: "Kasus Nama Siswa #xxxxxxxx (Kategori — Kelompok)". */
+function caseTitle(c: {
+  case_id: string;
+  student_name?: string | null;
+  categories?: string | null;
+  sub_categories?: string | null;
+}): string {
   const short = c.case_id.slice(0, 8);
-  return c.student_name ? `Kasus ${c.student_name} #${short}` : `Kasus #${short}`;
+  const base = c.student_name ? `Kasus ${c.student_name} #${short}` : `Kasus #${short}`;
+  const catGroup = [c.categories, c.sub_categories].filter(Boolean).join(' — ');
+  return catGroup ? `${base} (${catGroup})` : base;
 }
 
 export default function CasesPage() {
@@ -294,7 +303,7 @@ export default function CasesPage() {
             </Button>
             <Button size="sm" render={<Link href="/dashboard/incidents/new" />}>
               <Plus className="size-4" />
-              Laporan Insiden
+              Lapor Insiden
             </Button>
           </>
         }
@@ -397,7 +406,7 @@ export default function CasesPage() {
             action={
               <Button size="sm" render={<Link href="/dashboard/incidents/new" />}>
                 <Plus className="size-4" />
-                Laporan Insiden
+                Lapor Insiden
               </Button>
             }
           />

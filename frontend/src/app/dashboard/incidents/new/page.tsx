@@ -52,11 +52,13 @@ interface FormData {
   severity: string;
   description: string;
   location: string;
+  jenjang: string;
   student_grade: string;
   incident_at: string;
   immediate_actions: string;
   involved_students_raw: string;
   involved_teacher: string;
+  reported_by_manual: string;
   evidence_cctv: boolean;
   evidence_photo: boolean;
   evidence_video: boolean;
@@ -86,6 +88,8 @@ interface HandbookGroup {
   group_name: string;
   category_id: number;
   category_name?: string | null;
+  /** Jenjang handbook (KB-TK / SD / SMP-SMA) dari perilaku dalam kelompok ini. */
+  education_level_code?: string | null;
 }
 
 /** Label tampilan untuk nilai enum dari backend. */
@@ -164,11 +168,13 @@ export default function NewIncidentPage() {
     severity: '',
     description: '',
     location: '',
+    jenjang: '',
     student_grade: '',
     incident_at: new Date().toISOString().slice(0, 16),
     immediate_actions: '',
     involved_students_raw: '',
     involved_teacher: '',
+    reported_by_manual: '',
     evidence_cctv: false,
     evidence_photo: false,
     evidence_video: false,
@@ -237,7 +243,7 @@ export default function NewIncidentPage() {
   const handleGroupChange = (groupName: string) => {
     const group = groupOptions.find((g) => g.group_name === groupName);
     if (!group) {
-      setFormData((prev) => ({ ...prev, sub_category: '', category: '' }));
+      setFormData((prev) => ({ ...prev, sub_category: '', category: '', jenjang: '' }));
       return;
     }
     const categoryName =
@@ -252,6 +258,8 @@ export default function NewIncidentPage() {
       category: categoryName,
       // Select the matching Classification automatically.
       severity: DB_SEVERITY_BY_CLASSIFICATION[CLASSIFICATION_BY_CATEGORY[group.category_id] ?? 'Moderate'] ?? '',
+      // Jenjang siswa saat insiden terjadi — turun otomatis dari jenjang kelompok handbook.
+      jenjang: group.education_level_code ?? '',
     }));
   };
 
@@ -262,12 +270,19 @@ export default function NewIncidentPage() {
     return CLASSIFICATION_BY_CATEGORY[group.category_id] ?? 'Moderate';
   }, [groupOptions, formData.sub_category]);
 
+  /** Label opsi Penugasan Kasus: "Kasus Nama #id (Kategori — Kelompok) · Tipe · Status". */
+  const caseOptionLabel = (c: any): string => {
+    const base = `Kasus ${c.student_name ? `${c.student_name} ` : ''}#${c.case_id.slice(0, 8)}`;
+    const catGroup = [c.categories, c.sub_categories].filter(Boolean).join(' — ');
+    return `${catGroup ? `${base} (${catGroup})` : base} · ${optionLabel(CASE_TYPE_LABEL, c.case_type)} · ${optionLabel(CASE_STATUS_LABEL, c.status)}`;
+  };
+
   /** Label lookup for the Case Assignment select — Base UI renders the raw
    *  value (a UUID) in the trigger unless `items` supplies the wording. */
   const caseOptionItems = useMemo(() => {
     const map: Record<string, string> = { NEW: '+ Buat Kasus Baru (dibuat otomatis)' };
     for (const c of studentCases) {
-      map[c.case_id] = `Kasus ${c.student_name ? `${c.student_name} ` : ''}#${c.case_id.slice(0, 8)} · ${optionLabel(CASE_TYPE_LABEL, c.case_type)} · ${optionLabel(CASE_STATUS_LABEL, c.status)}`;
+      map[c.case_id] = caseOptionLabel(c);
     }
     return map;
   }, [studentCases]);
@@ -405,12 +420,14 @@ export default function NewIncidentPage() {
         severity: formData.severity,
         description: formData.description,
         location: formData.location || undefined,
+        jenjang: formData.jenjang || undefined,
         student_grade: formData.student_grade || undefined,
         incident_at: new Date(formData.incident_at).toISOString(),
         immediate_actions: formData.immediate_actions || undefined,
         metadata: {
           involved_students: formData.involved_students_raw.split(',').map(s => s.trim()).filter(Boolean),
           manual_involved_teacher: formData.involved_teacher || undefined,
+          manual_reported_by: formData.reported_by_manual || undefined,
           evidence: {
             cctv: formData.evidence_cctv,
             photo: formData.evidence_photo,
@@ -508,7 +525,7 @@ export default function NewIncidentPage() {
   return (
     <div className="space-y-6">
       <PageHeader
-        title="Laporan Insiden"
+        title="Lapor Insiden"
         description="Catat insiden siswa beserta detail, bukti, dan penilaian awal."
         actions={
           user ? (
@@ -776,7 +793,7 @@ export default function NewIncidentPage() {
                           </SelectItem>
                           {studentCases.map((c: any) => (
                             <SelectItem key={c.case_id} value={c.case_id}>
-                              {`Kasus ${c.student_name ? `${c.student_name} ` : ''}#${c.case_id.slice(0, 8)} · ${optionLabel(CASE_TYPE_LABEL, c.case_type)} · ${optionLabel(CASE_STATUS_LABEL, c.status)}`}
+                              {caseOptionLabel(c)}
                             </SelectItem>
                           ))}
                         </SelectContent>
@@ -862,6 +879,35 @@ export default function NewIncidentPage() {
                         />
                         <p className="text-xs text-muted-foreground">
                           Kolom teks bebas dan tidak terhubung ke basis data pengguna.
+                        </p>
+                      </div>
+
+                      {/* Guru pelapor — prefilled dari akun login, bisa diisi manual */}
+                      <div className="space-y-2">
+                        <Label htmlFor="reported-by">Guru Pelapor</Label>
+                        <Input
+                          id="reported-by"
+                          placeholder="Nama guru yang melaporkan"
+                          value={formData.reported_by_manual}
+                          onChange={(e) => updateField('reported_by_manual', e.target.value)}
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Diisi manual — nama guru yang melaporkan insiden ini.
+                        </p>
+                      </div>
+
+                      {/* Jenjang siswa — turun otomatis dari kelompok handbook */}
+                      <div className="space-y-2">
+                        <Label htmlFor="student-jenjang">Jenjang Siswa</Label>
+                        <Input
+                          id="student-jenjang"
+                          readOnly
+                          value={formData.jenjang}
+                          placeholder="Otomatis dari kelompok pelanggaran"
+                          className="bg-muted text-muted-foreground"
+                        />
+                        <p className="text-xs text-muted-foreground">
+                          Jenjang siswa saat insiden terjadi (TK/SD/SMP/SMA) — mengikuti kelompok pelanggaran yang dipilih.
                         </p>
                       </div>
 

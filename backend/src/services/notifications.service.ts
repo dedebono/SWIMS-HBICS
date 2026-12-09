@@ -266,6 +266,33 @@ export async function notifyUsers(
 }
 
 /**
+ * Fan out to every active CHARACTER_COORDINATOR yang memegang `jenjang`
+ * (jenjang null → semua koordinator). Never throws.
+ */
+export async function notifyCoordinatorsByJenjang(
+  tenantId: string,
+  jenjang: string | null | undefined,
+  payload: NotificationPayload,
+): Promise<void> {
+  try {
+    const { rows } = await queryWithTenant<{ user_id: string }>(
+      tenantId,
+      `SELECT DISTINCT cj.user_id
+       FROM users u
+       JOIN coordinator_jenjang cj ON cj.user_id = u.user_id
+       WHERE u.tenant_id = $1
+         AND u.role = 'CHARACTER_COORDINATOR'
+         AND u.is_active = true
+         AND ($2::text IS NULL OR cj.jenjang = $2::text)`,
+      [tenantId, jenjang ?? null],
+    );
+    await notifyUsers(tenantId, rows.map((r) => r.user_id), payload);
+  } catch (err) {
+    logNotifyFailure('notifyCoordinatorsByJenjang', err);
+  }
+}
+
+/**
  * Fan out to every active user holding one of `roles` (e.g. all IT_ADMINs).
  * Never throws.
  */

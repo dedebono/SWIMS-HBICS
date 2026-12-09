@@ -2,7 +2,7 @@ import { getClientWithTenant, queryWithTenant } from '../db/pool.js';
 import { auditLog } from '../utils/audit-log.js';
 import { NotFoundError, ValidationError } from '../utils/errors.js';
 import { notifyCaseTeachers, notifyRoles, TEACHER_ROLES } from './notifications.service.js';
-import { caseVisibilityPredicate, isTeacherScoped, type CaseViewer } from './case-visibility.service.js';
+import { caseVisibilityPredicate, coordinatorJenjangPredicate, counselorCasePredicate, isTeacherScoped, type CaseViewer } from './case-visibility.service.js';
 import type { CaseRow, RiskLevel } from '@swims/shared';
 import type { Request } from 'express';
 
@@ -121,10 +121,16 @@ export async function createCase(
 
 // ─── List Cases ──────────────────────────────────────────────────────────────
 
+/** CaseRow + kategori/kelompok yang diturunkan dari insidennya (untuk judul kartu). */
+export type CaseRowWithCategory = CaseRow & {
+  categories: string | null;
+  sub_categories: string | null;
+};
+
 export async function listCases(
   tenantId: string,
   params: ListCasesParams,
-): Promise<{ cases: CaseRow[]; total: number }> {
+): Promise<{ cases: CaseRowWithCategory[]; total: number }> {
   const conditions: string[] = ['c.deleted_at IS NULL'];
   const values: unknown[] = [tenantId];
   let paramIdx = 2;
@@ -152,6 +158,16 @@ export async function listCases(
     conditions.push(caseVisibilityPredicate('c', `$${paramIdx++}`));
     values.push(params.viewer.userId);
   }
+  // CHARACTER_COORDINATOR: hanya kasus dengan insiden di jenjang yang dipetakan kepadanya.
+  if (params.viewer && params.viewer.role === 'CHARACTER_COORDINATOR') {
+    conditions.push(coordinatorJenjangPredicate('c', `$${paramIdx++}`));
+    values.push(params.viewer.userId);
+  }
+  // COUNSELOR: hanya kasus yang ditanganinya (assigned_counselor terisi saat sesi siswa tersimpan).
+  if (params.viewer && params.viewer.role === 'COUNSELOR') {
+    conditions.push(counselorCasePredicate('c', `$${paramIdx++}`));
+    values.push(params.viewer.userId);
+  }
 
   const whereClause = conditions.join(' AND ');
   const offset = (params.page - 1) * params.limit;
@@ -164,9 +180,16 @@ export async function listCases(
   );
 
   // Fetch page
-  const dataResult = await queryWithTenant<CaseRow>(
+  const dataResult = await queryWithTenant<CaseRowWithCategory>(
     tenantId,
-    `SELECT c.*, s.full_name AS student_name
+    `SELECT c.*, s.full_name AS student_name,
+            (SELECT string_agg(DISTINCT i.category, ', ')
+             FROM incidents i
+             WHERE i.case_id = c.case_id AND i.deleted_at IS NULL) AS categories,
+            (SELECT string_agg(DISTINCT i.sub_category, ', ')
+             FROM incidents i
+             WHERE i.case_id = c.case_id AND i.deleted_at IS NULL
+               AND i.sub_category IS NOT NULL) AS sub_categories
      FROM cases c
      LEFT JOIN students s ON c.student_id = s.student_id
      WHERE c.tenant_id = $1 AND ${whereClause}
@@ -193,7 +216,13 @@ export async function getCaseById(
   const visibilityClause =
     viewer && isTeacherScoped(viewer)
       ? ` AND ${caseVisibilityPredicate('c', '$3')}`
-      : '';
+      : viewer && viewer.role === 'COUNSELOR'
+        ? ` AND ${counselorCasePredicate('c', '$3')}`
+        : viewer && viewer.role === 'CHARACTER_COORDINATOR'
+          ? ` AND ${coordinatorJenjangPredicate('c', '$3')}`
+          : '';
+  const coordinatorScoped = viewer?.role === 'CHARACTER_COORDINATOR';
+  const counselorScoped = viewer?.role === 'COUNSELOR';
   const { rows } = await queryWithTenant<
     CaseRow & { created_by_name: string | null; created_by_email: string | null }
   >(
@@ -204,7 +233,9 @@ export async function getCaseById(
      LEFT JOIN students s ON c.student_id = s.student_id
      LEFT JOIN users ru ON ru.user_id = c.created_by
      WHERE c.case_id = $1 AND c.tenant_id = $2 AND c.deleted_at IS NULL${visibilityClause}`,
-    viewer && isTeacherScoped(viewer) ? [caseId, tenantId, viewer.userId] : [caseId, tenantId],
+    viewer && (isTeacherScoped(viewer) || coordinatorScoped || counselorScoped)
+      ? [caseId, tenantId, viewer.userId]
+      : [caseId, tenantId],
   );
 
   if (rows.length === 0) {

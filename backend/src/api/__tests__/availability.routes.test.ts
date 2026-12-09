@@ -54,7 +54,20 @@ describe('Availability Routes', () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data).toEqual(mockItems);
-      expect(availabilityService.listAvailability).toHaveBeenCalledWith(TENANT, 'pro-1');
+      // audience undefined → tanpa filter audiens (perilaku lama)
+      expect(availabilityService.listAvailability).toHaveBeenCalledWith(TENANT, 'pro-1', undefined);
+    });
+
+    it('should filter slots by audience when ?audience is given', async () => {
+      const token = generateTestToken(TENANT, USER, 'COUNSELOR');
+      (availabilityService.listAvailability as any).mockResolvedValue([]);
+
+      const res = await request(app)
+        .get('/api/availability/pro-1?audience=student')
+        .set('Authorization', `Bearer ${token}`);
+
+      expect(res.status).toBe(200);
+      expect(availabilityService.listAvailability).toHaveBeenCalledWith(TENANT, 'pro-1', 'student');
     });
 
     it('should require authentication', async () => {
@@ -97,8 +110,10 @@ describe('Availability Routes', () => {
       expect(availabilityService.createAvailabilitySlot).toHaveBeenCalledWith(TENANT, {
         professional_id: USER,
         slot_start: '2026-01-05T09:00:00Z',
-        slot_end: '2026-01-05T10:00:00Z',
+        // Slot dipotong maksimal 1 jam (mulai 09:00 → selesai 10:00).
+        slot_end: '2026-01-05T10:00:00.000Z',
         is_available: true,
+        audience: 'both',
       });
       expect(availabilityService.createRecurringSlots).not.toHaveBeenCalled();
     });

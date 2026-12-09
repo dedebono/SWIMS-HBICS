@@ -6,6 +6,7 @@ import { setTenantContext } from '../middleware/tenant.middleware.js';
 import { checkPermission } from '../middleware/permissions.middleware.js';
 import * as casesService from '../services/cases.service.js';
 import { assertCaseVisible, type CaseViewer } from '../services/case-visibility.service.js';
+import { queryWithTenant } from '../db/pool.js';
 import * as caseSharesService from '../services/case-shares.service.js';
 import { getCaseCounseling, submitCaseCounseling } from '../services/counseling.service.js';
 import { listAssetsForCase } from '../services/media.service.js';
@@ -62,6 +63,25 @@ const shareCaseSchema = z.object({
   shared_with: z.array(z.string().uuid()).min(1).max(20),
   permission: z.enum(['VIEW', 'CONTRIBUTE']).optional(),
 });
+
+// ─── GET /api/cases/counselors ───────────────────────────────────────────────
+// Daftar konselor aktif untuk dialog "Jadwalkan Konseling" koordinator.
+// HARUS sebelum /:caseId — path statis.
+
+router.get(
+  '/counselors',
+  checkPermission('cases', 'read'),
+  asyncHandler(async (req, res) => {
+    const { rows } = await queryWithTenant<{ user_id: string; full_name: string }>(
+      req.tenantId,
+      `SELECT user_id, full_name FROM users
+       WHERE tenant_id = $1 AND role = 'COUNSELOR' AND is_active = true AND deleted_at IS NULL
+       ORDER BY full_name`,
+      [req.tenantId],
+    );
+    sendSuccess(res, rows);
+  }),
+);
 
 // ─── POST /api/cases ─────────────────────────────────────────────────────────
 

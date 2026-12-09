@@ -79,7 +79,7 @@ function BookingInner() {
       return;
     }
     (async () => {
-      const cfg = await apiClient<Counselor[]>(`/counseling/booking/config?t=${encodeURIComponent(slug)}`);
+      const cfg = await apiClient<Counselor[]>(`/counseling/booking/config?t=${encodeURIComponent(slug)}&audience=student`);
       if (!cfg.success || !cfg.data) {
         setStep('error');
         setMessage('Gagal memuat data konselor.');

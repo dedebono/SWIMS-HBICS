@@ -37,6 +37,31 @@ export function isTeacherScoped(viewer: CaseViewer): boolean {
 }
 
 /**
+ * CHARACTER_COORDINATOR scoping: hanya kasus yang punya insiden dengan
+ * `jenjang` yang terdaftar di `coordinator_jenjang` untuk user tersebut.
+ * Tanpa mapping jenjang → tidak melihat kasus apa pun (prinsip least access).
+ */
+export function isCoordinatorScoped(viewer: CaseViewer): boolean {
+  return viewer.role === 'CHARACTER_COORDINATOR';
+}
+
+/** SQL predicate: kasus terlihat bila ada insiden aktif dengan jenjang milik koordinator. */
+export function coordinatorJenjangPredicate(alias: string, userParam: string): string {
+  return `EXISTS (
+    SELECT 1 FROM incidents i
+    WHERE i.case_id = ${alias}.case_id
+      AND i.tenant_id = ${alias}.tenant_id
+      AND i.deleted_at IS NULL
+      AND (
+        i.jenjang IS NULL OR i.jenjang IN (
+          SELECT cj.jenjang FROM coordinator_jenjang cj
+          WHERE cj.user_id = ${userParam}
+        )
+      )
+  )`;
+}
+
+/**
  * SQL predicate restricting case rows to what a teacher may see.
  *
  * @param alias SQL alias of the `cases` table (must expose case_id, tenant_id, created_by)
@@ -62,6 +87,22 @@ export function caseVisibilityPredicate(alias: string, userParam: string): strin
 }
 
 /**
+ * COUNSELOR scoping: konselor hanya melihat kasus yang DITANGANINYA — ditandai
+ * lewat `cases.assigned_counselor`, yang terisi otomatis saat konselor menyimpan
+ * catatan sesi siswa pada janji temu yang terhubung kasus (ditulis juga ke
+ * `incidents.handled_by_counselor`). Konselor tanpa kasus terjadi tidak melihat
+ * apa pun di Student Cases.
+ */
+export function isCounselorScoped(viewer: CaseViewer): boolean {
+  return viewer.role === 'COUNSELOR';
+}
+
+/** SQL predicate: kasus terlihat bila konselor adalah penangan (assigned_counselor). */
+export function counselorCasePredicate(alias: string, userParam: string): string {
+  return `${alias}.assigned_counselor = ${userParam}`;
+}
+
+/**
  * Throws NotFoundError when a teacher-scoped viewer may not see the case.
  * (404 instead of 403 so the endpoint does not confirm the case's existence
  * to accounts it is hidden from.) Non-teacher roles pass through.
@@ -71,7 +112,17 @@ export async function assertCaseVisible(
   caseId: string,
   viewer: CaseViewer,
 ): Promise<void> {
-  if (!isTeacherScoped(viewer)) return;
+  if (
+    !isTeacherScoped(viewer) &&
+    viewer.role !== 'CHARACTER_COORDINATOR' &&
+    !isCounselorScoped(viewer)
+  )
+    return;
+  const predicate = isTeacherScoped(viewer)
+    ? caseVisibilityPredicate('c', '$3')
+    : isCounselorScoped(viewer)
+      ? counselorCasePredicate('c', '$3')
+      : coordinatorJenjangPredicate('c', '$3');
   const { rows } = await queryWithTenant<{ visible: boolean }>(
     tenantId,
     `SELECT EXISTS (
@@ -79,7 +130,7 @@ export async function assertCaseVisible(
        WHERE c.case_id = $1
          AND c.tenant_id = $2
          AND c.deleted_at IS NULL
-         AND ${caseVisibilityPredicate('c', '$3')}
+         AND ${predicate}
      ) AS visible`,
     [caseId, tenantId, viewer.userId],
   );
@@ -106,7 +157,7 @@ export async function assertIncidentVisible(
        WHERE i.incident_id = $1
          AND i.tenant_id = $2
          AND i.deleted_at IS NULL
-         AND (i.reported_by = $3 OR ${caseVisibilityPredicate('c', '$3')})
+         AND (i.reported_by = $3 OR i.handled_by_counselor = $3 OR ${caseVisibilityPredicate('c', '$3')})
      ) AS visible`,
     [incidentId, tenantId, viewer.userId],
   );

@@ -37,8 +37,15 @@ export interface CounselorWithSlots {
  * Lists every active COUNSELOR together with their currently-available,
  * future-facing availability slots. The public page uses this to render
  * the counselor + schedule picker.
+ *
+ * `audience` memilah slot per alur: 'student' → slot siswa (termasuk 'both'),
+ * 'personal' → slot staf (termasuk 'both'). Tanpa audience → semua slot
+ * (perilaku lama).
  */
-export async function listCounselorAvailability(tenantId: string): Promise<CounselorWithSlots[]> {
+export async function listCounselorAvailability(
+  tenantId: string,
+  audience?: 'student' | 'personal',
+): Promise<CounselorWithSlots[]> {
   const { rows: counselors } = await queryWithTenant<{
     user_id: string;
     full_name: string;
@@ -55,12 +62,23 @@ export async function listCounselorAvailability(tenantId: string): Promise<Couns
 
   const result: CounselorWithSlots[] = [];
   for (const c of counselors) {
+    // Slot 'both' selalu ikut; slot spesifik hanya untuk alur yang cocok.
+    const params: unknown[] =
+      audience === 'student' || audience === 'personal'
+        ? [tenantId, c.user_id, audience]
+        : [tenantId, c.user_id];
+    const audienceIdx = params.length; // $3 saat difilter
+    const audienceFilter =
+      audience === 'student' || audience === 'personal'
+        ? ` AND audience IN ($${audienceIdx}, 'both')`
+        : '';
     const { rows: slots } = await queryWithTenant<{ slot_id: string; slot_start: Date; slot_end: Date }>(
       tenantId,
       `SELECT slot_id, slot_start, slot_end FROM availability_slots
-       WHERE tenant_id = $1 AND professional_id = $2 AND is_available = true AND deleted_at IS NULL AND slot_start >= now()
+       WHERE tenant_id = $1 AND professional_id = $2
+         AND is_available = true AND deleted_at IS NULL AND slot_start >= now()${audienceFilter}
        ORDER BY slot_start ASC`,
-      [tenantId, c.user_id],
+      params,
     );
     result.push({
       user_id: c.user_id,

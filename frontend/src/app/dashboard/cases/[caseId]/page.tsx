@@ -54,6 +54,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select';
+import { Input } from '@/components/ui/input';
 import {
   Dialog,
   DialogContent,
@@ -149,6 +150,7 @@ interface IncidentItem {
   description: string;
   location: string | null;
   student_grade?: string | null;
+  jenjang?: string | null;
   incident_at: string;
   immediate_actions: string | null;
   language_flag: boolean;
@@ -164,6 +166,7 @@ interface IncidentItem {
       none?: boolean;
     };
     manual_involved_teacher?: string;
+    manual_reported_by?: string;
     initial_assessment?: {
       is_recurring?: boolean;
       similar_cases?: boolean;
@@ -173,6 +176,7 @@ interface IncidentItem {
   };
   reported_by: string;
   reporter_name?: string;
+  reported_by_name?: string | null;
   involved_teacher?: string | null;
   involved_teacher_name?: string | null;
   created_at: string;
@@ -433,6 +437,95 @@ function CaseDetailPage({ params }: { params: Promise<{ caseId: string }> }) {
     }
   };
 
+  /* ─── Tindak Lanjut Koordinator Karakter ──────────────────────────────── */
+
+  /** Format slot: "Sen, 16 Des 12.00–13.00". */
+  const formatCoSlot = (slotStart: string) => {
+    const d = new Date(slotStart);
+    const hari = d.toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short' });
+    const jam = d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+    return `${hari} ${jam}`;
+  };
+
+  const isCoordinator = user?.role === 'CHARACTER_COORDINATOR';
+  const [coCounselors, setCoCounselors] = useState<Array<{ user_id: string; full_name: string; slots: Array<{ slot_id: string; slot_start: string; slot_end: string }> }>>([]);
+  const [coScheduleOpen, setCoScheduleOpen] = useState(false);
+  const [coCounselor, setCoCounselor] = useState('');
+  const [coSlot, setCoSlot] = useState('');
+  const [coSubmitting, setCoSubmitting] = useState(false);
+  const [coClosing, setCoClosing] = useState(false);
+
+  /** Slot milik konselor terpilih. */
+  const coSlots = coCounselors.find((c) => c.user_id === coCounselor)?.slots ?? [];
+
+  const openCoSchedule = () => {
+    setCoCounselor('');
+    setCoSlot('');
+    setCoScheduleOpen(true);
+    if (coCounselors.length === 0) {
+      // Hanya konselor dengan ketersediaan jadwal konseling (siswa).
+      apiClient<Array<{ user_id: string; full_name: string; slots: Array<{ slot_id: string; slot_start: string; slot_end: string }> }>>('/appointments/availability?audience=student')
+        .then((r) => setCoCounselors(Array.isArray(r.data) ? r.data : []))
+        .catch(() => { /* biarkan kosong */ });
+    }
+  };
+
+  /** Janji temu siswa → konselor yang memiliki ketersediaan; slot yang dipilih langsung diklaim. */
+  const handleCoSchedule = async () => {
+    if (!coCounselor) { toast.error('Pilih konselor terlebih dahulu.'); return; }
+    if (!coSlot) { toast.error('Pilih jadwal konseling.'); return; }
+    if (!caseData) return;
+    setCoSubmitting(true);
+    try {
+      const res = await apiClient<any>('/appointments', {
+        method: 'POST',
+        body: {
+          type: 'student',
+          created_for: coCounselor,
+          counselor_id: coCounselor, // penanggung jawab — muncul di menu Konseling Siswa konselor
+          student_id: caseData.student_id,
+          notes: 'Dijadwalkan oleh Character Coordinator untuk tindak lanjut kasus.',
+          metadata: { case_id: caseData.case_id, via_coordinator: true },
+        },
+      });
+      if (!res.success) throw new Error(res.error || 'Gagal membuat janji temu.');
+      const apptId = res.data?.appointment_id;
+      if (!apptId) throw new Error('Janji temu tidak valid.');
+      const rs = await apiClient(`/appointments/${apptId}/reschedule`, {
+        method: 'PATCH',
+        body: { new_slot_id: coSlot },
+      });
+      if (!rs.success) throw new Error(rs.error || 'Gagal mengatur jadwal.');
+      toast.success('Kasus diteruskan ke konselor — konseling terjadwal.');
+      setCoScheduleOpen(false);
+      const caseRes = await apiClient<CaseDetail>(`/cases/${resolvedParams.caseId}`);
+      if (caseRes.success && caseRes.data) setCaseData(caseRes.data);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Gagal menjadwalkan konseling.');
+    } finally {
+      setCoSubmitting(false);
+    }
+  };
+
+  /** Keputusan "selesai saat itu juga" — tutup laporan sekarang. */
+  const handleCoClose = async () => {
+    if (!confirm('Tutup laporan ini sekarang tanpa konseling?')) return;
+    setCoClosing(true);
+    try {
+      const res = await apiClient(`/cases/${resolvedParams.caseId}`, {
+        method: 'PATCH',
+        body: { status: 'CLOSED', closed_date: new Date().toISOString() },
+      });
+      if (!res.success) throw new Error(res.error || 'Gagal menutup laporan.');
+      toast.success('Laporan ditutup.');
+      setCaseData((prev) => (prev ? { ...prev, status: 'CLOSED', closed_date: new Date().toISOString() } : prev));
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : 'Gagal menutup laporan.');
+    } finally {
+      setCoClosing(false);
+    }
+  };
+
   /* ─── Status tampilan ─────────────────────────────────────────────────── */
 
   if (isLoading) {
@@ -469,7 +562,7 @@ function CaseDetailPage({ params }: { params: Promise<{ caseId: string }> }) {
       <PageHeader
         title={
           caseData.student_name
-            ? `Kasus ${caseData.student_name}`
+            ? `Kasus ${caseData.student_name} #${caseData.case_id.slice(0, 8)}${caseCategory !== '—' ? ` (${caseCategory})` : ''}`
             : `Kasus #${caseData.case_id.slice(0, 8)}`
         }
         description={
@@ -692,6 +785,97 @@ function CaseDetailPage({ params }: { params: Promise<{ caseId: string }> }) {
             </div>
 
             <div className="space-y-6">
+              {/* Tindak lanjut koordinator — hanya CHARACTER_COORDINATOR, kasus belum closed */}
+              {isCoordinator && caseData.status !== 'CLOSED' ? (
+                <Card>
+                  <CardHeader className="border-b border-border">
+                    <div className="flex items-center gap-3">
+                      <IconBox tone="yellow" size="sm">
+                        <ShieldAlert />
+                      </IconBox>
+                      <div>
+                        <CardTitle>Tindak Lanjut Koordinator</CardTitle>
+                        <CardDescription>
+                          Putuskan: jadwalkan konseling ke konselor, atau selesaikan laporan saat ini.
+                        </CardDescription>
+                      </div>
+                    </div>
+                  </CardHeader>
+                  <CardContent className="flex flex-col gap-2">
+                    <Dialog open={coScheduleOpen} onOpenChange={(o) => setCoScheduleOpen(o)}>
+                      <DialogTrigger
+                        render={
+                          <Button size="sm" onClick={openCoSchedule}>
+                            <CalendarClock className="size-4" />
+                            Jadwalkan Konseling
+                          </Button>
+                        }
+                      />
+                      <DialogContent>
+                        <DialogHeader>
+                          <DialogTitle>Jadwalkan Konseling</DialogTitle>
+                          <DialogDescription>
+                            Buat janji temu antara siswa dengan konselor pilihan — tidak melalui guru.
+                          </DialogDescription>
+                        </DialogHeader>
+                        <div className="space-y-4">
+                          <div className="space-y-2">
+                            <Label htmlFor="co-counselor">Konselor (dengan ketersediaan jadwal) *</Label>
+                            <Select
+                              value={coCounselor}
+                              onValueChange={(v) => { setCoCounselor(v ?? ''); setCoSlot(''); }}
+                              items={Object.fromEntries(coCounselors.map((c) => [c.user_id, c.full_name]))}
+                            >
+                              <SelectTrigger id="co-counselor" className="w-full">
+                                <SelectValue placeholder={coCounselors.length ? 'Pilih konselor' : 'Tidak ada konselor dengan jadwal tersedia'} />
+                              </SelectTrigger>
+                              <SelectContent>
+                                {coCounselors.map((c) => (
+                                  <SelectItem key={c.user_id} value={c.user_id}>
+                                    {c.full_name} ({c.slots.length} slot tersedia)
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          {coCounselor ? (
+                            <div className="space-y-2">
+                              <Label htmlFor="co-slot">Jadwal Konseling (Siswa) *</Label>
+                              <Select value={coSlot} onValueChange={(v) => setCoSlot(v ?? '')} items={Object.fromEntries(coSlots.map((s) => [s.slot_id, formatCoSlot(s.slot_start)]))}>
+                                <SelectTrigger id="co-slot" className="w-full">
+                                  <SelectValue placeholder={coSlots.length ? 'Pilih jadwal' : 'Konselor ini belum punya slot tersedia'} />
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {coSlots.map((s) => (
+                                    <SelectItem key={s.slot_id} value={s.slot_id}>
+                                      {formatCoSlot(s.slot_start)}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                          ) : null}
+                          <p className="text-xs text-muted-foreground">
+                            Kasus akan diteruskan ke konselor terpilih dengan jadwal yang dipilih.
+                          </p>
+                          <div className="flex justify-end gap-2">
+                            <Button variant="outline" size="sm" onClick={() => setCoScheduleOpen(false)}>
+                              Batal
+                            </Button>
+                            <Button size="sm" onClick={handleCoSchedule} disabled={coSubmitting || !coCounselor || !coSlot}>
+                              {coSubmitting ? 'Menyimpan...' : 'Teruskan & Jadwalkan'}
+                            </Button>
+                          </div>
+                        </div>
+                      </DialogContent>
+                    </Dialog>
+                    <Button variant="destructive" size="sm" onClick={handleCoClose} disabled={coClosing}>
+                      Selesaikan Sekarang (Case Closed)
+                    </Button>
+                  </CardContent>
+                </Card>
+              ) : null}
+
               {/* Informasi kasus */}
               <Card>
                 <CardHeader className="border-b border-border">
@@ -886,16 +1070,22 @@ function CaseDetailPage({ params }: { params: Promise<{ caseId: string }> }) {
                     ) : null}
 
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-muted-foreground">
+                      {inc.jenjang ? (
+                        <span className="flex items-center gap-1 font-medium text-primary">
+                          <GraduationCap className="size-3.5" />
+                          Jenjang: {inc.jenjang}
+                        </span>
+                      ) : null}
                       {inc.student_grade ? (
                         <span className="flex items-center gap-1 font-medium text-primary">
                           <GraduationCap className="size-3.5" />
                           Tingkat: {inc.student_grade}
                         </span>
                       ) : null}
-                      {inc.reporter_name ? (
+                      {inc.metadata?.manual_reported_by ?? inc.reporter_name ?? inc.reported_by_name ? (
                         <span className="flex items-center gap-1 font-medium text-primary">
                           <User className="size-3.5" />
-                          Dilaporkan oleh: {inc.reporter_name}
+                          Dilaporkan oleh: {inc.metadata?.manual_reported_by ?? inc.reporter_name ?? inc.reported_by_name}
                         </span>
                       ) : null}
                     </div>

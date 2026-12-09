@@ -293,8 +293,17 @@ export function SessionNoteDialog({
   const riskTone = RISK_TONE[form.risk_level as keyof typeof RISK_TONE] ?? 'info';
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="flex max-h-[92vh] max-w-6xl flex-col gap-0 overflow-hidden p-0">
+    <Dialog
+      open={open}
+      // Klik di luar modal tidak menutup catatan sesi (data tersimpan aman).
+      disablePointerDismissal={true}
+      onOpenChange={(o, details) => {
+        // Escape key juga diabaikan — tutup hanya via tombol X / Simpan / Batal.
+        if ((details as { reason?: string } | undefined)?.reason === 'escapeKey') return;
+        onOpenChange(o);
+      }}
+    >
+      <DialogContent className="flex max-h-[92vh] w-full max-w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden p-0 sm:w-[50vw] sm:max-w-[50vw]!">
         <DialogHeader className="border-b border-border px-6 py-4">
           <DialogTitle className="flex items-center gap-2">
             <IconBox tone="blue" size="sm">

@@ -21,6 +21,7 @@ const ALL_STAFF = [
   'TEACHER',
   'SUBSTITUTE_TEACHER',
   'COUNSELOR',
+  'CHARACTER_COORDINATOR',
   'SCHOOL_NURSE',
   'SCHOOL_HEAD',
   'BOARD_MEMBER',
@@ -49,7 +50,7 @@ const navItems: NavItem[] = [
     roles: ALL_STAFF.filter((r) => r !== 'IT_ADMIN'),
   },
   {
-    label: 'Laporan Insiden',
+    label: 'Lapor Insiden',
     i18nKey: 'nav.new_incident',
     href: '/dashboard/incidents/new',
     icon: AlertIcon,
@@ -62,6 +63,12 @@ const navItems: NavItem[] = [
     roles: ['SCHOOL_HEAD'],
   },
   {
+    label: 'Konseling Siswa',
+    href: '/dashboard/counselor/student-counseling',
+    icon: HeartIcon,
+    roles: ['COUNSELOR', 'PSYCHOLOGIST'],
+  },
+  {
     label: 'Konseling Karyawan',
     href: '/dashboard/counselor/employee-counseling',
     icon: HeartIcon,
@@ -71,7 +78,7 @@ const navItems: NavItem[] = [
     label: 'Buku Pedoman Disiplin',
     href: '/dashboard/teacher/discipline-handbook',
     icon: BookIcon,
-    roles: ['TEACHER', 'SUBSTITUTE_TEACHER', 'COUNSELOR', 'SCHOOL_HEAD'],
+    roles: ['TEACHER', 'SUBSTITUTE_TEACHER', 'COUNSELOR', 'CHARACTER_COORDINATOR', 'SCHOOL_HEAD'],
   },
   {
     label: 'Buku Pedoman Disiplin',
@@ -239,6 +246,7 @@ const roleLabels: Record<string, string> = {
   TEACHER: 'Guru',
   SUBSTITUTE_TEACHER: 'Guru Pengganti',
   COUNSELOR: 'Konselor',
+  CHARACTER_COORDINATOR: 'Character Coordinator',
   SCHOOL_NURSE: 'Perawat Sekolah',
   SCHOOL_HEAD: 'Kepala Sekolah',
   BOARD_MEMBER: 'Anggota Dewan',

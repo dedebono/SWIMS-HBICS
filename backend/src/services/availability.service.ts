@@ -1,5 +1,5 @@
 import { queryWithTenant } from '../db/pool.js';
-import type { AvailabilitySlotRow, RepeatPattern } from '@swims/shared';
+import type { AvailabilitySlotRow, RepeatPattern, SlotAudience } from '@swims/shared';
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -8,6 +8,8 @@ export interface CreateSlotData {
   slot_start: string;
   slot_end: string;
   is_available?: boolean;
+  /** Audiens slot: siswa, personal/staf, atau keduanya (default 'both'). */
+  audience?: SlotAudience;
   repeat_pattern?: RepeatPattern | null;
   repeat_day?: number | null;    // 0=Sun .. 6=Sat
   repeat_weeks?: number;          // 1 | 2 | 3 | 4  (every N weeks)
@@ -26,13 +28,21 @@ export interface UpdateSlotData {
 export async function listAvailability(
   tenantId: string,
   professionalId: string,
+  audience?: SlotAudience,
 ): Promise<AvailabilitySlotRow[]> {
+  const params: unknown[] = [tenantId, professionalId];
+  let audienceFilter = '';
+  // Filter audiens: slot 'both' selalu ikut, slot spesifik hanya untuk alurnya.
+  if (audience === 'student' || audience === 'personal') {
+    params.push(audience);
+    audienceFilter = ` AND audience IN ($${params.length}, 'both')`;
+  }
   const { rows } = await queryWithTenant<AvailabilitySlotRow>(
     tenantId,
     `SELECT * FROM availability_slots
-     WHERE tenant_id = $1 AND professional_id = $2 AND deleted_at IS NULL
+     WHERE tenant_id = $1 AND professional_id = $2 AND deleted_at IS NULL${audienceFilter}
      ORDER BY slot_start ASC`,
-    [tenantId, professionalId],
+    params,
   );
   return rows;
 }
@@ -46,13 +56,14 @@ export async function createAvailabilitySlot(
     slot_start: string;
     slot_end: string;
     is_available?: boolean;
+    audience?: SlotAudience;
   },
 ): Promise<AvailabilitySlotRow> {
   const { rows } = await queryWithTenant<AvailabilitySlotRow>(
     tenantId,
-    `INSERT INTO availability_slots (tenant_id, professional_id, slot_start, slot_end, is_available)
-     VALUES ($1, $2, $3, $4, $5) RETURNING *`,
-    [tenantId, data.professional_id, data.slot_start, data.slot_end, data.is_available ?? true],
+    `INSERT INTO availability_slots (tenant_id, professional_id, slot_start, slot_end, is_available, audience)
+     VALUES ($1, $2, $3, $4, $5, $6) RETURNING *`,
+    [tenantId, data.professional_id, data.slot_start, data.slot_end, data.is_available ?? true, data.audience ?? 'both'],
   );
   return rows[0]!;
 }
@@ -68,6 +79,7 @@ export async function createRecurringSlots(
     slot_start,
     slot_end,
     is_available = true,
+    audience = 'both',
     repeat_pattern = 'weekly',
     repeat_day,
     repeat_weeks = 1,
@@ -116,14 +128,15 @@ export async function createRecurringSlots(
         tenantId,
         `INSERT INTO availability_slots
            (tenant_id, professional_id, slot_start, slot_end, is_available,
-            repeat_pattern, repeat_day, repeat_time, parent_slot_id)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING *`,
+            audience, repeat_pattern, repeat_day, repeat_time, parent_slot_id)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) RETURNING *`,
         [
           tenantId,
           professional_id,
           occStart.toISOString(),
           occEnd.toISOString(),
           is_available,
+          audience,
           repeat_pattern,
           refDay,
           timeStr,

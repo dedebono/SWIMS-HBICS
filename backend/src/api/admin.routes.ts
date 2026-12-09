@@ -375,6 +375,67 @@ router.put(
   }),
 );
 
+// ─── Coordinator jenjang (CHARACTER_COORDINATOR only) ───────────────────────
+// Jenjang buku pedoman yang dipimpin koordinator (KB-TK / SD / SMP-SMA).
+// Koordinator hanya melihat kasus dengan insiden di jenjang yang dipetakan.
+
+const coordinatorJenjangSchema = z.object({
+  jenjang: z.array(z.enum(['KB-TK', 'SD', 'SMP-SMA'])),
+});
+
+router.get(
+  '/users/:id/coordinator-jenjang',
+  checkPermission('admin', 'read'),
+  asyncHandler(async (req, res) => {
+    const tenantId = (req as any).tenantId;
+    const { rows } = await pool.query(
+      `SELECT jenjang FROM coordinator_jenjang
+       WHERE user_id = $1 AND tenant_id = $2`,
+      [String(req.params.id), tenantId],
+    );
+    sendSuccess(res, { jenjang: rows.map((r: any) => r.jenjang) });
+  }),
+);
+
+router.put(
+  '/users/:id/coordinator-jenjang',
+  checkPermission('admin', 'update'),
+  asyncHandler(async (req, res) => {
+    const tenantId = (req as any).tenantId;
+    const userId = String(req.params.id);
+    const body = coordinatorJenjangSchema.parse(req.body);
+
+    const exists = await pool.query(
+      `SELECT 1 FROM users WHERE user_id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
+      [userId, tenantId],
+    );
+    if (!exists.rows[0]) { sendError(res, 'Account not found', 404); return; }
+
+    const client = await pool.connect();
+    try {
+      await client.query('BEGIN');
+      await client.query(
+        `DELETE FROM coordinator_jenjang WHERE user_id = $1 AND tenant_id = $2`,
+        [userId, tenantId],
+      );
+      for (const j of body.jenjang) {
+        await client.query(
+          `INSERT INTO coordinator_jenjang (user_id, tenant_id, jenjang) VALUES ($1, $2, $3)
+           ON CONFLICT DO NOTHING`,
+          [userId, tenantId, j],
+        );
+      }
+      await client.query('COMMIT');
+    } catch (err) {
+      await client.query('ROLLBACK');
+      throw err;
+    } finally {
+      client.release();
+    }
+    sendSuccess(res, { jenjang: body.jenjang });
+  }),
+);
+
 // ─── DELETE /api/admin/users/:id ────────────────────────────────────────────
 router.delete(
   '/users/:id',

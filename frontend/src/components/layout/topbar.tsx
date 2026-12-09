@@ -56,7 +56,7 @@ function useRouteTitle(): string {
     ['/dashboard/admin/discipline-handbook', 'Buku Pedoman Disiplin'],
     ['/dashboard/admin', 'Dasbor Admin'],
     ['/dashboard/teacher/discipline-handbook', 'Buku Pedoman Disiplin'],
-    ['/dashboard/incidents/new', 'Laporan Insiden'],
+    ['/dashboard/incidents/new', 'Lapor Insiden'],
     ['/dashboard/incidents', 'Daftar Insiden'],
     ['/dashboard/cases', 'Kasus Siswa'],
     ['/dashboard/approvals', 'Persetujuan Rujukan'],

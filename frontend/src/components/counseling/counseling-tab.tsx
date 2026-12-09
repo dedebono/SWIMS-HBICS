@@ -56,6 +56,8 @@ interface Appointment {
   location: string | null;
   notes: string | null;
   created_for: string;
+  counselor_id?: string | null;
+  metadata?: { recommendation?: string; case_id?: string } | null;
 }
 
 interface CounselingTabProps {
@@ -143,6 +145,7 @@ export function CounselingTab({ caseId, studentId, user }: CounselingTabProps) {
   };
 
   const isTeacher = user?.role === 'TEACHER';
+  const isCounselor = user?.role === 'COUNSELOR';
 
   /**
    * Load the student's appointments ("Janji Temu Terkait").
@@ -330,12 +333,18 @@ export function CounselingTab({ caseId, studentId, user }: CounselingTabProps) {
                       {a.notes || '—'}
                     </TableCell>
                     <TableCell className="text-right">
-                      {a.status === 'awaiting_psychologist_availability' && (
-                        <Button size="sm" variant="outline" onClick={() => openInvite(a)}>
-                          <Send className="size-3.5" />
-                          Undang Orang Tua
-                        </Button>
-                      )}
+                      <div className="inline-flex flex-wrap justify-end gap-2">
+                        {/* "Pilih Jadwal" dihapus — penjadwalan ditangani koordinator
+                            karakter saat meneruskan kasus (slot langsung diklaim). */}
+                        {(a.status === 'awaiting_psychologist_availability' ||
+                          (a.status === 'pending' &&
+                            a.metadata?.recommendation === 'professional')) && (
+                          <Button size="sm" variant="outline" onClick={() => openInvite(a)}>
+                            <Send className="size-3.5" />
+                            Undang Orang Tua
+                          </Button>
+                        )}
+                      </div>
                     </TableCell>
                   </TableRow>
                 );
@@ -346,6 +355,7 @@ export function CounselingTab({ caseId, studentId, user }: CounselingTabProps) {
       </CardContent>
     </Card>
   );
+
 
   const inviteModal = (
     <Dialog open={!!inviteFor} onOpenChange={(o) => { if (!o) setInviteFor(null); }}>
@@ -401,7 +411,7 @@ export function CounselingTab({ caseId, studentId, user }: CounselingTabProps) {
     return (
       <div className="space-y-6">
         {appointmentsCard}
-        {inviteModal}
+          {inviteModal}
       </div>
     );
   }
@@ -410,51 +420,8 @@ export function CounselingTab({ caseId, studentId, user }: CounselingTabProps) {
 
   return (
     <div className="space-y-6">
-      {/* ── Ringkasan ── */}
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        <StatCard
-          label="Jumlah Pertanyaan"
-          value={questions.length}
-          hint="Butir kuesioner yang harus dijawab guru"
-          icon={<FileText className="size-5" />}
-          iconTone="blue"
-        />
-        <StatCard
-          label="Skor Saat Ini"
-          value={totalScore}
-          hint={`Ambang rujukan: ${threshold} poin`}
-          icon={<Info className="size-5" />}
-          iconTone="purple"
-          progress={threshold > 0 ? Math.min(100, Math.round((totalScore / threshold) * 100)) : 0}
-          progressLabel="Persentase terhadap ambang skor"
-        />
-        <StatCard
-          label="Rekomendasi"
-          value={
-            <span className={recommendation === 'professional' ? 'text-danger' : 'text-success'}>
-              {recommendation === 'professional' ? 'Profesional' : 'Internal'}
-            </span>
-          }
-          hint={
-            recommendation === 'professional'
-              ? 'Siswa disarankan escorted bantuan psikolog'
-              : 'Siswa ditangani secara internal sekolah'
-          }
-          icon={<Send className="size-5" />}
-          iconTone={recommendation === 'professional' ? 'red' : 'green'}
-        />
-        <StatCard
-          label="Janji Temu"
-          value={appointments.length}
-          hint="Janji temu konseling yang terkait dengan siswa"
-          icon={<CalendarClock className="size-5" />}
-          iconTone="teal"
-        />
-      </div>
-
-      {/* ── Kuesioner ── */}
       {appointmentsCard}
-      {inviteModal}
+        {inviteModal}
     </div>
   );
 }

@@ -6,6 +6,7 @@ import { setTenantContext } from '../middleware/tenant.middleware.js';
 import { checkPermission } from '../middleware/permissions.middleware.js';
 import * as incidentsService from '../services/incidents.service.js';
 import { assertCaseVisible, assertIncidentVisible, type CaseViewer } from '../services/case-visibility.service.js';
+import { notifyCoordinatorsByJenjang } from '../services/notifications.service.js';
 import { validateNeutralLanguage } from '../utils/language-check.service.js';
 import { sendSuccess, sendCreated, sendPaginated } from '../utils/response.js';
 
@@ -46,9 +47,12 @@ const createIncidentSchema = z.object({
   severity: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']),
   description: z.string().min(1),
   location: z.string().optional(),
+  jenjang: z.enum(['KB-TK', 'SD', 'SMP-SMA']).optional(),
+  student_grade: z.string().optional(),
   incident_at: z.string().datetime(),
   witnesses: z.array(witnessSchema).optional(),
   immediate_actions: z.string().optional(),
+  metadata: z.record(z.string(), z.unknown()).optional(),
 });
 
 const updateIncidentSchema = z.object({
@@ -57,6 +61,8 @@ const updateIncidentSchema = z.object({
   severity: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).optional(),
   description: z.string().min(1).optional(),
   location: z.string().optional(),
+  jenjang: z.enum(['KB-TK', 'SD', 'SMP-SMA']).optional(),
+  student_grade: z.string().optional(),
   incident_at: z.string().datetime().optional(),
   witnesses: z.array(witnessSchema).optional(),
   immediate_actions: z.string().optional(),
@@ -163,6 +169,14 @@ router.post(
       req.userId,
       req,
     );
+    // Koordinator karakter jenjang terkait otomatis terhubung ke laporan —
+    // tanpa tag manual (never throws, non-fatal).
+    await notifyCoordinatorsByJenjang(req.tenantId, body.jenjang, {
+      type: 'CASE_NEW',
+      title: `Laporan baru${body.jenjang ? ` (jenjang ${body.jenjang})` : ''}`,
+      body: 'Insiden baru menunggu penilaian koordinator karakter.',
+      link: `/dashboard/cases/${String(req.params['caseId'])}`,
+    });
     sendCreated(res, created);
   }),
 );

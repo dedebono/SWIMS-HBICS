@@ -30,7 +30,7 @@ describe('Case Shares Routes', () => {
   describe('POST /api/cases/:caseId/share', () => {
     // COUNSELOR holds `cases: crud` in the static matrix.
     it('should share a case and return 201 with the share result', async () => {
-      const token = generateTestToken('tenant-123', 'user-123', 'COUNSELOR');
+      const token = generateTestToken('tenant-123', 'user-123', 'SCHOOL_HEAD');
 
       const shareResult = {
         share_id: 'share-1',
@@ -58,7 +58,7 @@ describe('Case Shares Routes', () => {
     });
 
     it('should default permission to VIEW when omitted', async () => {
-      const token = generateTestToken('tenant-123', 'user-123', 'COUNSELOR');
+      const token = generateTestToken('tenant-123', 'user-123', 'SCHOOL_HEAD');
 
       (shareCase as any).mockResolvedValue({ share_id: 'share-2' });
 
@@ -77,7 +77,7 @@ describe('Case Shares Routes', () => {
     });
 
     it('should reject an empty shared_with array with 400', async () => {
-      const token = generateTestToken('tenant-123', 'user-123', 'COUNSELOR');
+      const token = generateTestToken('tenant-123', 'user-123', 'SCHOOL_HEAD');
 
       const res = await request(app)
         .post(`/api/cases/${CASE_ID}/share`)
@@ -90,7 +90,7 @@ describe('Case Shares Routes', () => {
     });
 
     it('should reject a non-uuid entry in shared_with with 400', async () => {
-      const token = generateTestToken('tenant-123', 'user-123', 'COUNSELOR');
+      const token = generateTestToken('tenant-123', 'user-123', 'SCHOOL_HEAD');
 
       const res = await request(app)
         .post(`/api/cases/${CASE_ID}/share`)
@@ -103,7 +103,7 @@ describe('Case Shares Routes', () => {
     });
 
     it('should reject an invalid permission enum with 400', async () => {
-      const token = generateTestToken('tenant-123', 'user-123', 'COUNSELOR');
+      const token = generateTestToken('tenant-123', 'user-123', 'SCHOOL_HEAD');
 
       const res = await request(app)
         .post(`/api/cases/${CASE_ID}/share`)
@@ -141,7 +141,7 @@ describe('Case Shares Routes', () => {
 
   describe('GET /api/cases/:caseId/shares', () => {
     it('should list shares for a case', async () => {
-      const token = generateTestToken('tenant-123', 'user-123', 'COUNSELOR');
+      const token = generateTestToken('tenant-123', 'user-123', 'SCHOOL_HEAD');
 
       const shares = [
         { share_id: 'share-1', shared_with: TEACHER_ID, permission: 'VIEW' },
@@ -160,7 +160,7 @@ describe('Case Shares Routes', () => {
     });
 
     it('should return an empty list when no shares exist', async () => {
-      const token = generateTestToken('tenant-123', 'user-123', 'COUNSELOR');
+      const token = generateTestToken('tenant-123', 'user-123', 'SCHOOL_HEAD');
 
       (listCaseShares as any).mockResolvedValue([]);
 
@@ -195,7 +195,7 @@ describe('Case Shares Routes', () => {
 
   describe('DELETE /api/cases/:caseId/share/:userId', () => {
     it('should remove a share', async () => {
-      const token = generateTestToken('tenant-123', 'user-123', 'COUNSELOR');
+      const token = generateTestToken('tenant-123', 'user-123', 'SCHOOL_HEAD');
 
       (removeShare as any).mockResolvedValue(undefined);
 
@@ -237,7 +237,7 @@ describe('Case Shares Routes', () => {
 
   describe('GET /api/users/teachers (teacherRouter, mounted at /api)', () => {
     it('should list available teachers', async () => {
-      const token = generateTestToken('tenant-123', 'user-123', 'COUNSELOR');
+      const token = generateTestToken('tenant-123', 'user-123', 'SCHOOL_HEAD');
 
       const teachers = {
         teachers: [
@@ -260,7 +260,7 @@ describe('Case Shares Routes', () => {
     });
 
     it('should forward the page query parameter', async () => {
-      const token = generateTestToken('tenant-123', 'user-123', 'COUNSELOR');
+      const token = generateTestToken('tenant-123', 'user-123', 'SCHOOL_HEAD');
 
       (listAvailableTeachers as any).mockResolvedValue({ teachers: [], total: 0 });
 

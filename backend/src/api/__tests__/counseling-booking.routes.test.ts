@@ -86,7 +86,7 @@ describe('Counseling Booking Routes (public, tenant-by-slug)', () => {
       expect(res.status).toBe(200);
       expect(res.body.success).toBe(true);
       expect(res.body.data).toEqual(availability);
-      expect(listCounselorAvailability).toHaveBeenCalledWith('tenant-123');
+      expect(listCounselorAvailability).toHaveBeenCalledWith('tenant-123', undefined);
     });
 
     it('should fail when the tenant slug is missing', async () => {

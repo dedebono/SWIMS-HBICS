@@ -58,6 +58,7 @@ export type Severity = (typeof Severity)[keyof typeof Severity];
 export const Role = {
   TEACHER: 'TEACHER',
   COUNSELOR: 'COUNSELOR',
+  CHARACTER_COORDINATOR: 'CHARACTER_COORDINATOR',
   SCHOOL_NURSE: 'SCHOOL_NURSE',
   SCHOOL_HEAD: 'SCHOOL_HEAD',
   BOARD_MEMBER: 'BOARD_MEMBER',
@@ -79,6 +80,7 @@ export type Role = (typeof Role)[keyof typeof Role];
 export const ROLE_NAMES = [
   'TEACHER',
   'COUNSELOR',
+  'CHARACTER_COORDINATOR',
   'SCHOOL_NURSE',
   'SCHOOL_HEAD',
   'BOARD_MEMBER',
@@ -469,6 +471,9 @@ export interface AppointmentRow {
 
 export type RepeatPattern = 'weekly' | 'biweekly' | 'monthly';
 
+/** Audiens slot ketersediaan: siswa, personal/staf, atau keduanya. */
+export type SlotAudience = 'student' | 'personal' | 'both';
+
 export interface AvailabilitySlotRow {
   slot_id: string;
   tenant_id: string;
@@ -476,6 +481,8 @@ export interface AvailabilitySlotRow {
   slot_start: string;
   slot_end: string;
   is_available: boolean;
+  /** Audiens slot: 'student' (janji temu siswa), 'personal' (staf), atau 'both'. */
+  audience: SlotAudience;
   appointment_id: string | null;
   repeat_pattern: RepeatPattern | null;
   repeat_day: number | null;       // 0=Sun .. 6=Sat

@@ -7,41 +7,6 @@ import {
   type CounselingDomain,
 } from './quisioner-lists.service.js';
 
-/**
- * Resolve the parent contact for a student, for the WhatsApp referral notification.
- *
- * The `students` table has NO `parent_phone`/`parent_name` columns — those only
- * exist on `parent_referral_tokens`. Selecting them here raised
- * "column s.parent_phone does not exist", which the surrounding try/catch
- * swallowed, so the parent was never notified even though the UI reported
- * success. `phone_number` is the parent/guardian contact the Admin UI collects.
- */
-async function getParentContact(tenantId: string, studentId: string): Promise<{
-  studentName: string;
-  parentPhone: string | null;
-  tenantSlug: string;
-} | null> {
-  const { rows } = await queryWithTenant<{
-    student_name: string;
-    parent_phone: string | null;
-    tenant_slug: string;
-  }>(
-    tenantId,
-    `SELECT s.full_name AS student_name, s.phone_number AS parent_phone, t.slug AS tenant_slug
-     FROM students s
-     JOIN tenants t ON t.tenant_id = s.tenant_id
-     WHERE s.student_id = $1`,
-    [studentId],
-  );
-  return rows[0]
-    ? {
-        studentName: rows[0].student_name,
-        parentPhone: rows[0].parent_phone,
-        tenantSlug: rows[0].tenant_slug,
-      }
-    : null;
-}
-
 export async function submitCounselingQuisioner(
   tenantId: string,
   data: {
@@ -308,56 +273,57 @@ export async function submitCaseCounseling(
 
   const submission = submissionRows[0];
 
-  // Create appointment based on recommendation
+  // Create appointment based on recommendation.
+  // ALUR BARU: hasil 'professional' TIDAK langsung ke psikolog — janji temu
+  // ditugaskan ke konselor yang menangani kasus, lalu konselor yang memutuskan
+  // eskalasi (undang orang tua / rujukan psikolog) dari halaman kasus.
   if (recommendation === 'professional') {
+    // Konselor penanggung jawab: ambil dari kasus, fallback ke konselor aktif pertama.
+    const { rows: caseRows } = await queryWithTenant<{ assigned_counselor: string | null }>(
+      tenantId,
+      `SELECT assigned_counselor FROM cases WHERE case_id = $1`,
+      [data.caseId],
+    );
+    let counselorId = caseRows[0]?.assigned_counselor ?? null;
+    if (!counselorId) {
+      const { rows: counselorRows } = await queryWithTenant<{ user_id: string }>(
+        tenantId,
+        `SELECT user_id FROM users
+         WHERE tenant_id = $1 AND role = 'COUNSELOR' AND deleted_at IS NULL
+         ORDER BY created_at ASC LIMIT 1`,
+        [tenantId],
+      );
+      counselorId = counselorRows[0]?.user_id ?? null;
+    }
+
     await queryWithTenant(
       tenantId,
-      `INSERT INTO appointments (tenant_id, type, status, created_by, created_for, student_id, notes, metadata)
-       VALUES ($1, 'student', 'awaiting_psychologist_availability', $2, $3, $4, $5, $6)`,
+      `INSERT INTO appointments (tenant_id, type, status, created_by, created_for, student_id, counselor_id, notes, metadata)
+       VALUES ($1, 'student', 'pending', $2, $3, $4, $5, $6, $7)`,
       [
         tenantId,
         data.submitted_by,
-        // created_for FKs to users(user_id); the student belongs in student_id
-        data.submitted_by,
+        counselorId ?? data.submitted_by,
         data.student_id,
-        'Menunggu psikolog mengisi ketersediaan jadwal.',
-        JSON.stringify({ case_id: data.caseId, recommendation, total }),
+        counselorId,
+        `Hasil skrining: bantuan profesional (skor ${total}) — menunggu tindak lanjut konselor.`,
+        JSON.stringify({ case_id: data.caseId, recommendation, total, escalated_to_psychologist: false }),
       ],
     );
 
-    // Send WhatsApp notification to parent
+    // Notifikasi in-app ke konselor (never throws — gagal notifikasi tidak
+    // boleh menggagalkan penyimpanan submission).
     try {
-      const parent = await getParentContact(tenantId, data.student_id);
-      if (parent?.parentPhone) {
-        const { createReferralToken, sendReferralNotification } = await import('./psychologist-referral.service.js');
-        const baseUrl = process.env.PUBLIC_APP_URL || 'http://localhost:3000';
-        const { rows: apptRows } = await queryWithTenant<any>(
-          tenantId,
-          `SELECT appointment_id FROM appointments
-           WHERE student_id = $1 AND metadata->>'case_id' = $2
-           ORDER BY created_at DESC LIMIT 1`,
-          [data.student_id, data.caseId],
-        );
-        if (apptRows[0]) {
-          const { token } = await createReferralToken(tenantId, {
-            appointmentId: apptRows[0].appointment_id,
-            studentId: data.student_id,
-            parentPhone: parent.parentPhone,
-            caseId: data.caseId,
-            studentName: parent.studentName,
-          });
-          const referralLink = `${baseUrl}/quisioner/psychologist-referral?t=${parent.tenantSlug}&token=${token}`;
-          await sendReferralNotification(
-            tenantId,
-            parent.parentPhone,
-            'Bapak/Ibu',
-            parent.studentName,
-            referralLink,
-          );
-        }
-      }
-    } catch (err) {
-      console.error('[counseling] Failed to send referral notification:', err);
+      const { createNotification } = await import('./notifications.service.js');
+      await createNotification(tenantId, {
+        user_id: counselorId,
+        type: 'COUNSELING_REFERRAL',
+        title: 'Rujukan bantuan profesional',
+        body: `Hasil skrining siswa mencapai ambang bantuan profesional (skor ${total}). Janji temu konseling ditugaskan ke Anda untuk tindak lanjut.`,
+        link: `/dashboard/cases/${data.caseId}`,
+      });
+    } catch (notifyErr) {
+      console.error('[counseling] Failed to notify counselor (non-fatal):', notifyErr);
     }
   } else {
     await queryWithTenant(

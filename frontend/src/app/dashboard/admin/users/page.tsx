@@ -112,9 +112,13 @@ export default function AdminUsersPage() {
   const [roleFilter, setRoleFilter] = useState<string>("ALL");
   const [sortField, setSortField] = useState<'full_name' | 'role'>('full_name');
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
+  // Pagination Direktori Pengguna — 10 baris per halaman, konsisten dengan Daftar Slot.
+  const [userPage, setUserPage] = useState(1);
+  const USER_PAGE_SIZE = 10;
 
   // Edit dialog state
   const [editUser, setEditUser] = useState<UserData | null>(null);
+  const [editJenjang, setEditJenjang] = useState<string[]>([]);
   const [editForm, setEditForm] = useState({
     full_name: "",
     email: "",
@@ -176,6 +180,13 @@ export default function AdminUsersPage() {
   const activeCount = users.filter((u) => u.is_active).length;
   const studentCount = users.filter((u) => u.type === 'STUDENT').length;
   const staffCount = users.filter((u) => u.type !== 'STUDENT').length;
+
+  const userTotalPages = Math.max(1, Math.ceil(filteredAndSortedUsers.length / USER_PAGE_SIZE));
+  const safeUserPage = Math.min(userPage, userTotalPages);
+  const pagedUsers = filteredAndSortedUsers.slice(
+    (safeUserPage - 1) * USER_PAGE_SIZE,
+    safeUserPage * USER_PAGE_SIZE,
+  );
 
   const toggleSort = (field: 'full_name' | 'role') => {
     if (sortField === field) {
@@ -243,12 +254,21 @@ export default function AdminUsersPage() {
       phone_number: user.phone_number || "",
       national_id: user.national_id || "",
     });
+    setEditJenjang([]);
     setIsEditSubmitting(false);
+    if (user.type !== 'STUDENT' && user.role === 'CHARACTER_COORDINATOR') {
+      apiClient(`/admin/users/${user.id}/coordinator-jenjang`)
+        .then((res: any) => {
+          if (res.success && Array.isArray(res.data?.jenjang)) setEditJenjang(res.data.jenjang);
+        })
+        .catch(() => { /* default kosong */ });
+    }
   };
 
   const closeEditDialog = () => {
     setEditUser(null);
     setEditForm({ full_name: "", email: "", role: "", is_active: true, password: "", gender: "", phone_number: "", national_id: "" });
+    setEditJenjang([]);
     // Reset the delete panel too, or reopening the dialog for the next user would
     // show "HAPUS" still typed and the destructive button armed.
     setShowDeleteConfirm(false);
@@ -311,6 +331,18 @@ export default function AdminUsersPage() {
       });
 
       if (res.success) {
+        // Simpan penugasan jenjang untuk Koordinator Karakter.
+        if (editForm.role === "CHARACTER_COORDINATOR" && editUser.type !== "STUDENT") {
+          try {
+            const jenRes = await apiClient(`/admin/users/${editUser.id}/coordinator-jenjang`, {
+              method: "PUT",
+              body: { jenjang: editJenjang },
+            });
+            if (!jenRes.success) throw new Error(jenRes.error ?? 'Gagal menyimpan jenjang.');
+          } catch {
+            toast.error("Gagal menyimpan jenjang koordinator.");
+          }
+        }
         toast.success(`Pengguna ${editForm.full_name} berhasil diperbarui.`);
         closeEditDialog();
         fetchUsers();
@@ -809,6 +841,7 @@ export default function AdminUsersPage() {
                 }
               />
             ) : (
+              <>
               <DataTable>
                 <TableHead>
                   <TableRow>
@@ -842,7 +875,7 @@ export default function AdminUsersPage() {
                   </TableRow>
                 </TableHead>
                 <TableBody>
-                  {filteredAndSortedUsers.map((user) => {
+                  {pagedUsers.map((user) => {
                     const isStudent = user.type === 'STUDENT';
                     return (
                       <TableRow key={user.id} interactive>
@@ -876,7 +909,7 @@ export default function AdminUsersPage() {
                           />
                         </TableCell>
                         <TableCell>
-                          <StatusBadge tone="neutral" dot={false} label={user.role.replace(/_/g, " ")} />
+                          <StatusBadge tone="neutral" dot={false} label={ROLE_LABELS[user.role as keyof typeof ROLE_LABELS] ?? user.role.replace(/_/g, " ")} />
                         </TableCell>
                         <TableCell className="text-muted-foreground">
                           {user.email || <span className="text-muted-foreground/60">tidak ada email</span>}
@@ -912,9 +945,42 @@ export default function AdminUsersPage() {
                   })}
                 </TableBody>
               </DataTable>
+
+              {/* Pagination */}
+              {userTotalPages > 1 && (
+                <div className="flex items-center justify-between gap-3 pt-1">
+                  <p className="text-xs text-muted-foreground">
+                    Menampilkan {(safeUserPage - 1) * USER_PAGE_SIZE + 1}–
+                    {Math.min(safeUserPage * USER_PAGE_SIZE, filteredAndSortedUsers.length)} dari{" "}
+                    {filteredAndSortedUsers.length} pengguna
+                  </p>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={safeUserPage <= 1}
+                      onClick={() => setUserPage(safeUserPage - 1)}
+                    >
+                      Sebelumnya
+                    </Button>
+                    <span className="text-xs text-muted-foreground">
+                      Halaman {safeUserPage} / {userTotalPages}
+                    </span>
+                    <Button
+                      size="xs"
+                      variant="outline"
+                      disabled={safeUserPage >= userTotalPages}
+                      onClick={() => setUserPage(safeUserPage + 1)}
+                    >
+                      Berikutnya
+                    </Button>
+                  </div>
+                </div>
+              )}
+              </>
             )}
-          </CardContent>
-        )}
+           </CardContent>
+         )}
       </Card>
 
       {/* ══════════════ ROLE PERMISSIONS MANAGER ══════════════ */}
@@ -999,6 +1065,28 @@ export default function AdminUsersPage() {
                     </SelectContent>
                   </Select>
                 </div>
+
+                {editForm.role === "CHARACTER_COORDINATOR" && (
+                  <div className="space-y-2">
+                    <Label>Jenjang yang Dipimpin *</Label>
+                    <div className="flex flex-col gap-1.5 rounded-xl border border-border bg-muted/40 px-3.5 py-3">
+                      {["KB-TK", "SD", "SMP-SMA"].map((j) => (
+                        <label key={j} className="flex cursor-pointer items-center gap-2 text-sm">
+                          <input
+                            type="checkbox"
+                            checked={editJenjang.includes(j)}
+                            onChange={(e) => setEditJenjang((prev) => e.target.checked ? [...prev, j] : prev.filter((x) => x !== j))}
+                            className="size-4"
+                          />
+                          {j === "KB-TK" ? "KB / TK" : j === "SD" ? "SD" : "SMP / SMA"}
+                        </label>
+                      ))}
+                    </div>
+                    <p className="text-xs text-muted-foreground">
+                      Koordinator hanya melihat kasus dengan insiden di jenjang yang dipilih.
+                    </p>
+                  </div>
+                )}
 
                 <div className="space-y-2">
                   <Label htmlFor="edit_gender">Jenis Kelamin (Opsional)</Label>

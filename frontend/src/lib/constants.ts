@@ -88,6 +88,7 @@ export const CONTACT_ROLES = ['PARENT', 'GUARDIAN', 'TEACHER', 'INTERNAL'] as co
 export const LOGIN_ROLES = [
   'TEACHER',
   'COUNSELOR',
+  'CHARACTER_COORDINATOR',
   'SCHOOL_NURSE',
   'SCHOOL_HEAD',
   'BOARD_MEMBER',
@@ -108,6 +109,7 @@ export type AccountRole = typeof ACCOUNT_ROLES[number];
 export const ROLE_LABELS: Record<AccountRole, string> = {
   TEACHER: 'Teacher',
   COUNSELOR: 'Counselor',
+  CHARACTER_COORDINATOR: 'Character Coordinator',
   SCHOOL_NURSE: 'School Nurse',
   SCHOOL_HEAD: 'School Head',
   BOARD_MEMBER: 'Board Member',

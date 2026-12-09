@@ -5,6 +5,11 @@ import { authenticate } from '../middleware/auth.middleware.js';
 import { setTenantContext } from '../middleware/tenant.middleware.js';
 import { checkPermission } from '../middleware/permissions.middleware.js';
 import * as appointmentService from '../services/appointments.service.js';
+import {
+  listSessions as listStudentSessions,
+  createSession as createStudentSession,
+  updateSession as updateStudentSession,
+} from '../services/student-counseling.service.js';
 import * as referralService from '../services/psychologist-referral.service.js';
 import { notifyProfessional } from '../services/notifications.service.js';
 import { sendSuccess, sendCreated } from '../utils/response.js';
@@ -45,14 +50,173 @@ router.get(
   }),
 );
 
+// Konseling Siswa — MUST be before /:appointmentId
+// Endpoint khusus janji temu SISWA (type='student') untuk konselor/psikolog yang
+// menangani. Selalu memfilter type student — janji temu personal/staf tidak pernah
+// bocor ke sini. counselor_id default = user login.
+router.get(
+  '/student-sessions',
+  checkPermission('appointments', 'read'),
+  asyncHandler(async (req, res) => {
+    const counselorId = (req.query.counselor_id as string | undefined) ?? req.userId;
+    const items = await appointmentService.listAppointments(req.tenantId, {
+      counselor_id: counselorId,
+      type: 'student',
+    });
+    sendSuccess(res, items);
+  }),
+);
+
+// Catatan sesi konseling SISWA — MUST be before /:appointmentId* with a
+// two-segment static path `sessions/:sessionId` (PATCH) — aman dari nested
+// /:appointmentId/xxx karena bentuk beda.
+const studentSessionSchema = z.object({
+  session_date: z.string().optional(),
+  session_time: z.string().optional(),
+  method: z.enum(['tatap_muka', 'online']).optional(),
+  counselor_name: z.string().optional(),
+  student_name: z.string().optional(),
+  section_2_presenting_concern: z.string().optional(),
+  section_3_key_points: z.array(z.string()).optional(),
+  section_4_observation: z.string().optional(),
+  section_5_intervention: z.object({ type: z.string().optional(), note: z.string().optional() }).optional(),
+  section_6_student_insight: z.string().optional(),
+  section_7_action_plan: z.array(z.string()).optional(),
+  section_8_risk: z.object({
+    level: z.string().optional(),
+    concern_description: z.string().optional(),
+    safety_action: z.string().optional(),
+  }).optional(),
+  section_9_followup: z.object({
+    status: z.string().optional(),
+    target_sesi_berikutnya: z.string().optional(),
+    tanggal_follow_up: z.string().optional(),
+  }).optional(),
+});
+
+/** Otorisasi sesi: pemegang appointments update ATAU penanggung jawab janji temu. */
+async function canManageStudentSession(
+  req: { tenantId: string; userId: string; userRole?: string },
+  appointment: { counselor_id?: string | null; created_by?: string | null; created_for?: string | null },
+): Promise<boolean> {
+  const { isAllowed } = await import('../middleware/permissions.middleware.js');
+  if (await isAllowed(req.tenantId, req.userRole as string, 'appointments', 'update')) return true;
+  return [appointment.counselor_id, appointment.created_by, appointment.created_for].includes(req.userId);
+}
+
+router.get(
+  '/:appointmentId/sessions',
+  checkPermission('appointments', 'read'),
+  asyncHandler(async (req, res) => {
+    const appointment = await appointmentService.getAppointment(req.tenantId, req.params.appointmentId);
+    if (!appointment) return res.status(404).json({ message: 'Appointment tidak ditemukan' });
+    if (!(await canManageStudentSession(req, appointment))) {
+      return res.status(403).json({ message: 'Anda tidak berhak melihat catatan sesi ini' });
+    }
+    const sessions = await listStudentSessions(req.tenantId, req.params.appointmentId);
+    sendSuccess(res, sessions);
+  }),
+);
+
+router.post(
+  '/:appointmentId/sessions',
+  checkPermission('appointments', 'read'),
+  asyncHandler(async (req, res) => {
+    const appointment = await appointmentService.getAppointment(req.tenantId, req.params.appointmentId);
+    if (!appointment) return res.status(404).json({ message: 'Appointment tidak ditemukan' });
+    if (!(await canManageStudentSession(req, appointment))) {
+      return res.status(403).json({ message: 'Anda tidak berhak mencatat sesi ini' });
+    }
+    const body = studentSessionSchema.parse(req.body);
+    const session = await createStudentSession(req.tenantId, req.params.appointmentId, req.userId, body);
+    sendCreated(res, session);
+  }),
+);
+
+router.patch(
+  '/sessions/:sessionId',
+  checkPermission('appointments', 'read'),
+  asyncHandler(async (req, res) => {
+    const body = studentSessionSchema.parse(req.body);
+    const session = await updateStudentSession(req.tenantId, req.params.sessionId, req.userId, body);
+    if (!session) return res.status(404).json({ message: 'Sesi tidak ditemukan' });
+    sendSuccess(res, session);
+  }),
+);
+
+
+// Slot options — MUST be before /:appointmentId
+// ─── GET /api/appointments/availability ──────────────────────────────────────
+// Daftar konselor + slot ketersediaan yang masih bebas (per audiens).
+// Dipakai koordinator karakter: hanya konselor yang PUNYA jadwal yang bisa dipilih.
+// Path statis — HARUS sebelum /:appointmentId.
+
+router.get(
+  '/availability',
+  checkPermission('appointments', 'read'),
+  asyncHandler(async (req, res) => {
+    const audience = req.query.audience === 'personal' ? 'personal' : 'student';
+    const { listCounselorAvailability } = await import('../services/staff-booking.service.js');
+    const all = await listCounselorAvailability(req.tenantId, audience);
+    // Hanya konselor yang BENAR-BENAR punya slot bebas — tanpa slot tidak
+    // berguna bagi pemilih jadwal.
+    sendSuccess(res, all.filter((c) => Array.isArray(c.slots) && c.slots.length > 0));
+  }),
+);
+
+// Daftar slot siswa yang tersedia dari semua konselor aktif — untuk tombol
+// "Pilih Jadwal" di kartu "Janji Temu Terkait" (janji temu hasil skrining).
+router.get(
+  '/:appointmentId/slot-options',
+  checkPermission('appointments', 'read'),
+  asyncHandler(async (req, res) => {
+    const { listCounselorAvailability } = await import('../services/staff-booking.service.js');
+    const counselors = await listCounselorAvailability(req.tenantId, 'student');
+    sendSuccess(res, counselors);
+  }),
+);
+
 // Reschedule — MUST be before /:appointmentId
 router.patch(
   '/:appointmentId/reschedule',
-  checkPermission('appointments', 'update'),
+  checkPermission('appointments', 'read'),
   asyncHandler(async (req, res) => {
-    const { new_slot_id, old_slot_id } = req.body as { new_slot_id: string; old_slot_id: string };
+    const { new_slot_id, old_slot_id, scheduled_at } = req.body as {
+      new_slot_id: string;
+      old_slot_id?: string;
+      scheduled_at?: string;
+    };
+    const { isAllowed } = await import('../middleware/permissions.middleware.js');
     const appointment = await appointmentService.getAppointment(req.tenantId, req.params.appointmentId);
     if (!appointment) return res.status(404).json({ message: 'Appointment tidak ditemukan' });
+
+    // Diizinkan untuk: pemegang permission `appointments update` ATAU pemilik
+    // janji temu (pembuat skrining / konselor penanggung jawab) — mis. guru
+    // pelapor memilih jadwal untuk janji temu hasil skrining (status pending).
+    const canUpdate = await isAllowed(req.tenantId, req.userRole as string, 'appointments', 'update');
+    const isOwner = [appointment.created_by, appointment.counselor_id, appointment.created_for]
+      .includes(req.userId as string);
+    if (!canUpdate && !isOwner) {
+      return res.status(403).json({ message: 'Anda tidak berhak mengubah janji temu ini' });
+    }
+
+    // Jalur datetime langsung (koordinator memilih waktu sendiri, tanpa slot):
+    // scheduled_at ISO diberikan tanpa new_slot_id → set langsung + pending→confirmed.
+    if (!new_slot_id && scheduled_at) {
+      const when = new Date(scheduled_at);
+      if (isNaN(when.getTime())) {
+        return res.status(400).json({ message: 'scheduled_at tidak valid' });
+      }
+      const { rows: updated } = await (require('../db/pool').queryWithTenant as any)(
+        req.tenantId,
+        `UPDATE appointments SET scheduled_at = $1, status = CASE WHEN status = 'pending' THEN 'confirmed' ELSE status END, updated_at = now()
+         WHERE appointment_id = $2 AND tenant_id = $3 AND deleted_at IS NULL
+         RETURNING *`,
+        [when.toISOString(), req.params.appointmentId, req.tenantId],
+      );
+      if (!updated[0]) return res.status(404).json({ message: 'Appointment tidak ditemukan' });
+      return sendSuccess(res, updated[0]);
+    }
 
     const { rows: newSlots } = await (require('../db/pool').queryWithTenant as any)(
       req.tenantId,
@@ -67,15 +231,18 @@ router.patch(
 
     await (require('../db/pool').queryWithTenant as any)(
       req.tenantId,
-      `UPDATE appointments SET scheduled_at = $1, updated_at = now() WHERE appointment_id = $2 AND tenant_id = $3 AND deleted_at IS NULL`,
+      // Janji temu pending hasil skrining → langsung confirmed begitu dijadwalkan.
+      `UPDATE appointments SET scheduled_at = $1, status = CASE WHEN status = 'pending' THEN 'confirmed' ELSE status END, updated_at = now() WHERE appointment_id = $2 AND tenant_id = $3 AND deleted_at IS NULL`,
       [newSlot.slot_start, req.params.appointmentId, req.tenantId],
     );
 
-    await (require('../db/pool').queryWithTenant as any)(
-      req.tenantId,
-      `UPDATE availability_slots SET is_available = true, appointment_id = NULL, updated_at = now() WHERE slot_id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
-      [old_slot_id, req.tenantId],
-    );
+    if (old_slot_id) {
+      await (require('../db/pool').queryWithTenant as any)(
+        req.tenantId,
+        `UPDATE availability_slots SET is_available = true, appointment_id = NULL, updated_at = now() WHERE slot_id = $1 AND tenant_id = $2 AND deleted_at IS NULL`,
+        [old_slot_id, req.tenantId],
+      );
+    }
 
     await (require('../db/pool').queryWithTenant as any)(
       req.tenantId,

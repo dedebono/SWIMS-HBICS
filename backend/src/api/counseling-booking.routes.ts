@@ -32,8 +32,13 @@ function sendValidationError(res: import('express').Response, err: { flatten(): 
 
 // ── PUBLIC (anonymous, identified by tenant slug in ?t=) ─────────────────────
 // GET /api/counseling/booking/config
+// ?audience=student → hanya slot untuk siswa; ?audience=personal → hanya slot staf.
+// Tanpa parameter → perilaku lama (semua slot).
 router.get('/booking/config', setTenantFromSlug, asyncHandler(async (req, res) => {
-  sendSuccess(res, await bookingService.listCounselorAvailability((req as any).tenantId));
+  const audienceParam = req.query.audience as string | undefined;
+  const audience =
+    audienceParam === 'student' || audienceParam === 'personal' ? audienceParam : undefined;
+  sendSuccess(res, await bookingService.listCounselorAvailability((req as any).tenantId, audience));
 }));
 
 router.post('/booking/verify', setTenantFromSlug, asyncHandler(async (req, res) => {

@@ -35,6 +35,7 @@ const ROLES = LOGIN_ROLES;
 const ROLE_LABELS_ID: Record<string, string> = {
   TEACHER: "Guru",
   COUNSELOR: "Konselor",
+  CHARACTER_COORDINATOR: "Koordinator Karakter",
   SCHOOL_NURSE: "Perawat Sekolah",
   SCHOOL_HEAD: "Kepala Sekolah",
   BOARD_MEMBER: "Anggota Dewan",

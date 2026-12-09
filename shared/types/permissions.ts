@@ -115,6 +115,26 @@ export const PERMISSIONS: PermissionMatrix = {
     staff_quisioner: readUpdate,
     employee_counseling: crud,
   },
+  CHARACTER_COORDINATOR: {
+    // Penyelia kasus per jenjang: lihat & kelola kasus jenjangnya (ABAC
+    // jenjang scoping), putuskan janji temu konselor / tutup laporan.
+    cases: readUpdate,
+    incidents: readUpdate,
+    interventions: readOnly,
+    media_assets: readOnly,
+    alerts: readUpdate,
+    reports: readOnly,
+    consents: readOnly,
+    audit_logs: readOnly,
+    positive_observations: readOnly,
+    students: readOnly,
+    admin: none,
+    quisioner: readOnly,
+    appointments: cru, // buat janji temu ke konselor + Pilih Jadwal; hapus tidak ada
+    availability: readOnly, // lihat slot konselor saat menjadwalkan
+    staff_quisioner: none,
+    employee_counseling: none,
+  },
   SCHOOL_NURSE: {
     cases: readOnly,        // medical-category only (enforced by ABAC)
     incidents: readOnly,    // medical-category only (enforced by ABAC)

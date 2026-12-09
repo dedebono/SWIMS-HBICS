@@ -34,10 +34,23 @@ export async function listAppointments(tenantId: string, filters?: {
   psychologist_id?: string;
   status?: string;
   type?: 'student' | 'personal';
-}): Promise<(AppointmentRow & { created_for_name?: string })[]> {
-  let sql = `SELECT a.*, u.full_name as created_for_name
+}): Promise<(AppointmentRow & { created_for_name?: string; case_title?: string | null })[]> {
+  // `case_title` — judul kasus ala buku pedoman untuk janji temu siswa yang
+  // tertaut ke kasus via metadata->>'case_id': `Kasus Nama #id (Kategori — Kelompok)`.
+  // Kategori-kelompok dari incidents terkait kasus (bisa >1 → dipisah koma).
+  let sql = `SELECT a.*, u.full_name as created_for_name,
+      c.case_id::text AS linked_case_id,
+      s.full_name AS student_name,
+      (SELECT string_agg(DISTINCT i.category, ', ') FROM incidents i WHERE i.case_id = c.case_id AND i.deleted_at IS NULL) AS case_categories,
+      (SELECT string_agg(DISTINCT i.sub_category, ', ') FROM incidents i WHERE i.case_id = c.case_id AND i.deleted_at IS NULL) AS case_sub_categories,
+      (SELECT COUNT(*)::int FROM student_counseling_sessions scs WHERE scs.appointment_id = a.appointment_id AND scs.deleted_at IS NULL) AS session_count,
+      (SELECT scs.section_9_followup->>'status' FROM student_counseling_sessions scs
+         WHERE scs.appointment_id = a.appointment_id AND scs.deleted_at IS NULL
+         ORDER BY scs.created_at DESC LIMIT 1) AS last_followup_status
     FROM appointments a
     LEFT JOIN users u ON a.created_for = u.user_id AND a.type = 'personal'
+    LEFT JOIN cases c ON c.case_id::text = a.metadata->>'case_id' AND c.deleted_at IS NULL
+    LEFT JOIN students s ON s.student_id = a.student_id
     WHERE a.tenant_id = $1 AND a.deleted_at IS NULL`;
   const params: unknown[] = [tenantId];
   let p = 2;
@@ -53,8 +66,26 @@ export async function listAppointments(tenantId: string, filters?: {
 
   sql += ` ORDER BY a.created_at DESC LIMIT 100`;
 
-  const { rows } = await queryWithTenant<AppointmentRow & { created_for_name?: string }>(tenantId, sql, params);
-  return rows;
+  const { rows } = await queryWithTenant<AppointmentRow & {
+    created_for_name?: string;
+    linked_case_id?: string | null;
+    student_name?: string | null;
+    case_categories?: string | null;
+    case_sub_categories?: string | null;
+  }>(tenantId, sql, params);
+
+  return rows.map((r) => {
+    let case_title: string | null = null;
+    if (r.linked_case_id && r.student_name) {
+      const shortId = r.linked_case_id.slice(0, 8);
+      const cat = [r.case_categories, r.case_sub_categories].filter(Boolean).join(' — ');
+      case_title = `Kasus ${r.student_name} #${shortId}${cat ? ` (${cat})` : ''}`;
+    } else if (r.student_name) {
+      // Janji temu siswa tanpa kasus → minimal tampil nama siswa, bukan UUID.
+      case_title = r.student_name;
+    }
+    return { ...r, case_title };
+  });
 }
 
 export async function getAppointment(tenantId: string, appointmentId: string): Promise<AppointmentRow | null> {
@@ -73,13 +104,14 @@ export async function createAppointment(tenantId: string, data: {
   school_nurse_id?: string;
   location?: 'online' | 'offline';
   notes?: string;
+  metadata?: Record<string, unknown>;
 }): Promise<AppointmentRow> {
   const { rows } = await queryWithTenant<AppointmentRow>(
     tenantId,
-    `INSERT INTO appointments (tenant_id, type, created_by, created_for, student_id, counselor_id, psychologist_id, school_nurse_id, location, notes)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    `INSERT INTO appointments (tenant_id, type, created_by, created_for, student_id, counselor_id, psychologist_id, school_nurse_id, location, notes, metadata)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
      RETURNING *`,
-    [tenantId, data.type, data.created_by, data.created_for, data.student_id ?? null, data.counselor_id ?? null, data.psychologist_id ?? null, data.school_nurse_id ?? null, data.location ?? null, data.notes ?? null],
+    [tenantId, data.type, data.created_by, data.created_for, data.student_id ?? null, data.counselor_id ?? null, data.psychologist_id ?? null, data.school_nurse_id ?? null, data.location ?? null, data.notes ?? null, JSON.stringify(data.metadata ?? {})],
   );
   const appointment = rows[0]!;
   await auditLog({
