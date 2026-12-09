@@ -1,10 +1,12 @@
 'use client';
 
+import { useState, useEffect } from 'react';
 import Link from 'next/link';
 import { cn } from '@/lib/utils';
 import { useTranslation } from '@/lib/i18n';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/lib/auth';
+import { apiClient } from '@/lib/api-client';
 import { LogOut } from 'lucide-react';
 import { UserAvatar } from '@/components/ui/user-avatar';
 
@@ -15,6 +17,8 @@ interface NavItem {
   href: string;
   icon: React.ComponentType<React.SVGProps<SVGSVGElement>>;
   roles: string[];
+  /** Gate izin: menu hilang bila izin efektif peran ini OFF di Kelola Izin Peran. */
+  perm?: { resource: string; action: string };
 }
 
 const ALL_STAFF = [
@@ -48,6 +52,7 @@ const navItems: NavItem[] = [
     // configuration (users, roles, questionnaires, settings) and has no
     // business reading student wellbeing cases.
     roles: ALL_STAFF.filter((r) => r !== 'IT_ADMIN'),
+    perm: { resource: 'cases', action: 'read' },
   },
   {
     label: 'Lapor Insiden',
@@ -55,24 +60,28 @@ const navItems: NavItem[] = [
     href: '/dashboard/incidents/new',
     icon: AlertIcon,
     roles: ['TEACHER', 'SUBSTITUTE_TEACHER', 'COUNSELOR', 'SCHOOL_HEAD'],
+    perm: { resource: 'incidents', action: 'create' },
   },
   {
     label: 'Persetujuan Rujukan',
     href: '/dashboard/approvals',
     icon: CheckSquareIcon,
     roles: ['SCHOOL_HEAD'],
+    perm: { resource: 'consents', action: 'update' },
   },
   {
     label: 'Konseling Siswa',
     href: '/dashboard/counselor/student-counseling',
     icon: HeartIcon,
     roles: ['COUNSELOR', 'PSYCHOLOGIST'],
+    perm: { resource: 'appointments', action: 'read' },
   },
   {
     label: 'Konseling Karyawan',
     href: '/dashboard/counselor/employee-counseling',
     icon: HeartIcon,
     roles: ['COUNSELOR', 'PSYCHOLOGIST'],
+    perm: { resource: 'employee_counseling', action: 'read' },
   },
   {
     label: 'Buku Pedoman Disiplin',
@@ -92,24 +101,28 @@ const navItems: NavItem[] = [
     href: '/dashboard/admin/users',
     icon: UsersIcon,
     roles: ['IT_ADMIN'],
+    perm: { resource: 'admin', action: 'read' },
   },
   {
     label: 'Psikolog',
     href: '/dashboard/admin/psychologists',
     icon: StethoscopeIcon,
     roles: ['IT_ADMIN'],
+    perm: { resource: 'admin', action: 'read' },
   },
   {
     label: 'Kelola Kuisiner',
     href: '/dashboard/admin/quisioner',
     icon: ClipboardIcon,
     roles: ['IT_ADMIN'],
+    perm: { resource: 'quisioner', action: 'read' },
   },
   {
     label: 'Konseling Karyawan',
     href: '/dashboard/admin/employee-counseling',
     icon: HeartIcon,
     roles: ['IT_ADMIN'],
+    perm: { resource: 'employee_counseling', action: 'read' },
   },
   {
     label: 'Log Audit',
@@ -117,6 +130,7 @@ const navItems: NavItem[] = [
     href: '/dashboard/audit-logs',
     icon: HistoryIcon,
     roles: ['SCHOOL_HEAD'],
+    perm: { resource: 'audit_logs', action: 'read' },
   },
   {
     label: 'Pengaturan',
@@ -124,6 +138,7 @@ const navItems: NavItem[] = [
     href: '/dashboard/admin/settings',
     icon: SettingsIcon,
     roles: ['IT_ADMIN'],
+    perm: { resource: 'admin', action: 'manage' },
   },
 ];
 
@@ -258,11 +273,27 @@ const roleLabels: Record<string, string> = {
 };
 
 export function Sidebar({ currentPath, userRole, onNavigate }: SidebarProps) {
+  // Izin efektif peran (dari /auth/me/permissions). null = belum termuat →
+  // menu dirender role-only dulu (anti lock-out, tidak mengosongkan sidebar).
+  const [perms, setPerms] = useState<Record<string, Record<string, boolean>> | null>(null);
+  useEffect(() => {
+    let alive = true;
+    apiClient<{ permissions: Record<string, Record<string, boolean>> }>('/auth/me/permissions')
+      .then((res) => {
+        if (alive && res.success && res.data) setPerms(res.data.permissions);
+      })
+      .catch(() => { /* gagal → biarkan role-only (jangan lock-out) */ });
+    return () => { alive = false; };
+  }, []);
   const { t } = useTranslation();
   const { user, logout } = useAuth();
   const router = useRouter();
 
-  const visibleItems = navItems.filter((item) => item.roles.includes(userRole));
+  const visibleItems = navItems.filter((item) => {
+    if (!item.roles.includes(userRole)) return false;
+    if (!item.perm || !perms) return true; // sebelum fetch selesai → role-only (anti lock-out)
+    return Boolean(perms[item.perm.resource]?.[item.perm.action]);
+  });
 
   const items = visibleItems;
 
