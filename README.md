@@ -57,7 +57,7 @@ This project is organized as a monorepo containing the following workspaces:
 SWIMS/
 ├── frontend/           # Next.js web application
 ├── backend/            # Express.js REST API server
-│   └── src/db/migrations/   # 51 numbered SQL migrations
+│   └── src/db/migrations/   # 61 numbered SQL migrations
 ├── shared/             # Shared TypeScript types, schemas, and permissions matrix
 └── docker-compose.yml  # Docker environment orchestration (DB, Redis, etc.)
 ```
@@ -347,7 +347,7 @@ erDiagram
 
 > Core entities shown; all tables carry `tenant_id` for multi-tenancy. Media reads dispatch on each asset's own `storage_backend`, not the tenant's current setting.
 
-**Domain groups** (51 migrations): counseling & referral, incidents/cases/interventions, discipline handbook (9 tables), quisioner, employee counseling, media & RTBF, tenants/users/roles, scheduling (homeroom, teacher class, substitution), reports & cold archive.
+**Domain groups** (61 migrations): counseling & referral, incidents/cases/interventions, discipline handbook (9 tables), quisioner, employee counseling, media & RTBF, tenants/users/roles, scheduling (homeroom, teacher class, substitution), reports & cold archive.
 
 ### 🏛 Architecture Layer Diagram
 
@@ -437,6 +437,21 @@ Database backups run **outside** the application, on a host-level scheduler, so 
 | S3 backup | `30 3 * * *` | Script-only, no LLM |
 
 Both jobs are configured with `no_agent: true`, meaning they execute a shell script and need **no model provider or API key**. An earlier LLM-backed variant failed with a provider 401 *before* the script ran, losing a day's upload — hence the script-only design. The watchdog verifies the object exists on S3 after upload (`aws s3 ls`) before reporting success, and alerts only on non-zero exit.
+
+## 🆕 Change Log
+
+### 2026-12-09
+- **Migration 061** — unique `(tenant_id, email)` kini **partial index** (`WHERE deleted_at IS NULL`): user yang di-soft-delete tidak lagi memblokir pembuatan ulang akun dengan email yang sama (sebelumnya kena `duplicate key value violates unique constraint "users_tenant_id_email_key"`).
+- **Sidebar RBAC dinamis** — menu dashboard difilter berdasarkan izin efektif per-role (Kelola Izin Peran) via `GET /api/auth/me/permissions`.
+
+### 2026-12-09 (catch-up deploy)
+- Slot ketersediaan, jenjang v2, koordinator karakter end-to-end, rujukan konselor, dan tenant-scoping dirapikan di satu deploy.
+
+### 2026-12-01
+- Menghapus psikolog sekarang ikut soft-delete akun login-nya.
+
+### 2026-11-04
+- Booking konseling karyawan (staff) via appointments + integrasi test; halaman quisioner employee counseling dihapus.
 
 ## 📄 License
 This project is proprietary and confidential. Unauthorized copying, distribution, or use is strictly prohibited.
